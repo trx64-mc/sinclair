@@ -1,0 +1,825 @@
+schema = 1
+
+[[source]]
+id = "cpus/cpu-z80n-t80n"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/cpus/cpu-z80n-t80n/t80n.vhd"
+to = "cores/zxnext/rtl/cpu/t80n.vhd"
+sha256 = "cef85be9d95f8f61c88a6b5b589d3f493a7aa6884f8d0f2691e862b566bb7e5a"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/cpus/cpu-z80n-t80n/t80n_alu.vhd"
+to = "cores/zxnext/rtl/cpu/t80n_alu.vhd"
+sha256 = "489b5621408852f4fb1cd0dea9fd65dcf8e1c1c9d5d9d3ff65f450912fad55c5"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/cpus/cpu-z80n-t80n/t80n_mcode.vhd"
+to = "cores/zxnext/rtl/cpu/t80n_mcode.vhd"
+sha256 = "a6022aa3e2e73dd65a64cca63ff150bb72f4a6e2b85b181c91a3a8aab4e2e463"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/cpus/cpu-z80n-t80n/t80n_pack.vhd"
+to = "cores/zxnext/rtl/cpu/t80n_pack.vhd"
+sha256 = "b181a1556dd86f8dc5bdfa7049b5caa4d96d1a09bb9b3f84f437d8bcbd362ebe"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/cpus/cpu-z80n-t80n/t80na.vhd"
+to = "cores/zxnext/rtl/cpu/t80na.vhd"
+sha256 = "7813bacfb2c5a194be2614cc55b57b2cd9a1f55731f9fb8b1e4c8f6ebf594826"
+mode = "100644"
+
+[[source]]
+id = "host-platform/av-port"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/host-platform/av-port/variants/zxnext/avid_pins.xdc"
+to = "cores/zxnext/mono/avid_pins.xdc"
+sha256 = "4b250440d2a3a36cde10e7d14979d238fc7e3ba9280aa657040b02dee7089abc"
+mode = "100644"
+
+[[source]]
+id = "host-platform/large-core-host"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/app_i2c.v"
+to = "cores/zxnext/mono/host/app_i2c.v"
+sha256 = "505afb25cf9d0824d61dce57192dd38a3b24cbb1a1df09eb97749b20144ffb7e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/app_input.v"
+to = "cores/zxnext/mono/host/app_input.v"
+sha256 = "1a2728b74605c52ed1497f11707268b378c55dbcee03a90c9184b4e621c51d06"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/av_rgb.v"
+to = "cores/zxnext/mono/host/av_rgb.v"
+sha256 = "429e46a4f436bad774273620fdd3ad4c56f2c1a007f8be433d015e90b2d6bd5a"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/bling_io.v"
+to = "cores/zxnext/mono/host/bling_io.v"
+sha256 = "eba3d176bdb815ed0e996c74f4ddc685ca8f55a5a3f5e472f0f26f081b3e5ead"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/bling_keyboard.v"
+to = "cores/zxnext/mono/host/bling_keyboard.v"
+sha256 = "afe37d0ac7b18313cf40d1e3ec5c5889bd63b775f3410104f72d01379a472ee4"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/bootrom_pkg.vhd"
+to = "cores/zxnext/mono/host/bootrom_pkg.vhd"
+sha256 = "23af547c23e6bfdceda087c3f48fecf800be3b485dfb4701e706a3219a9ebd33"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/c64_text.v"
+to = "cores/zxnext/mono/host/c64_text.v"
+sha256 = "32d91c43e9d011f15c7e0fbe14bf07e7f5f841676f21398b2ce320584c63e9b2"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/c64u_keyboard.v"
+to = "cores/zxnext/mono/host/c64u_keyboard.v"
+sha256 = "1e8d852d2ba4bc78be537b87b064dbed0713047317397ecdbf9210d5f29e5a9c"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/cache_cfg_pkg.vhd"
+to = "cores/zxnext/mono/host/cache_cfg_pkg.vhd"
+sha256 = "67a1cf45d1d470533ffa3534d001c92142c36011919759d2c5cbbdbdcb3978e9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/cal_seq.v"
+to = "cores/zxnext/mono/host/cal_seq.v"
+sha256 = "c007f73250cd72b6850d894222d0891a62026883a5adead472fdb9026bc62236"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/cart_fill.v"
+to = "cores/zxnext/mono/host/cart_fill.v"
+sha256 = "234c00a1e1e1e07312682477ab5afea643bc533e2ff6fcd97204d9aa645f201d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/case_leds.v"
+to = "cores/zxnext/mono/host/case_leds.v"
+sha256 = "22b0d1a93de85f2e23c0b3e5617790cb25cb42dea46575e161fecc7cbcebccba"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/cdce_mode.v"
+to = "cores/zxnext/mono/host/cdce_mode.v"
+sha256 = "38c385347918ba079946873cb82d82e4cf99ab0ead4d08afc7ba58e51ba13512"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/con_ring.v"
+to = "cores/zxnext/mono/host/con_ring.v"
+sha256 = "64140e6e8d80a39f4bfaaaa767aa611987a495ccd8b8a5fa7559915269dcd4b3"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ddr2_ctrl.v"
+to = "cores/zxnext/mono/host/ddr2_ctrl.v"
+sha256 = "96814a264252bbd07cf2dec49b0b75f520907af2634877ee090160d0af51acad"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ddr2_lean.v"
+to = "cores/zxnext/mono/host/ddr2_lean.v"
+sha256 = "c58e7384237ccb9176aa84f06a2bf86a0ed2bf34f8e3640b546bdad5a9a64b87"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ddr2_pins.xdc"
+to = "cores/zxnext/mono/host/ddr2_pins.xdc"
+sha256 = "fe8a80feaaf6349cfcfdbb7e83547a1f07ecf922d25d9af7916515525546a691"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ddr2_port.v"
+to = "cores/zxnext/mono/host/ddr2_port.v"
+sha256 = "470bf676b4fe289cb9c4f7f651347d1f17b46a15b1a7ec6cd40a94f2289916fb"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/dfx_decouple.v"
+to = "cores/zxnext/mono/host/dfx_decouple.v"
+sha256 = "a41ee63ac2564793e0a5ed4d0c358dc8c1b1745d37128f50b6b6759f3a4fbda9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/esp_ctl.v"
+to = "cores/zxnext/mono/host/esp_ctl.v"
+sha256 = "e57b38bcf8c61a9c27fd2be1bd432cf0db8008218a737811c0bcc68ffe88b562"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/flash_gate.vhd"
+to = "cores/zxnext/mono/host/flash_gate.vhd"
+sha256 = "8e116d2031628c6610f268394d8ac33541f0a8a1c3d2b791798072080c685490"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/gideon_vhdl.tcl"
+to = "cores/zxnext/mono/host/gideon_vhdl.tcl"
+sha256 = "1ca451ab716e70bf6e4eb12950078b73813c9c943f1ca4734cfebf3d3ea60134"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/hdmi_enc/hdmi.v"
+to = "cores/zxnext/mono/host/hdmi_enc/hdmi.v"
+sha256 = "ea73b4f3edd0c4c5aa3b92205620342ba4568ac509ddc66f00164051051e49a6"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/hdmi_modes.vh"
+to = "cores/zxnext/mono/host/hdmi_modes.vh"
+sha256 = "adbd0161c4b2753a779de42a67280326e3544b04c493b7e6fed600593d45d768"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/variants/zxnext/hdmi_out.v"
+to = "cores/zxnext/mono/host/hdmi_out.v"
+sha256 = "4b74d94f9164f11a5e76408ef4fd5ea38454a8d11b4b653042c2420693c3916e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/hdmi_timing.v"
+to = "cores/zxnext/mono/host/hdmi_timing.v"
+sha256 = "7bdb192f5dec5bb8cb38058025882dc7401ad9b7c56e7805ee54a7b101ed190a"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/i2s_out.v"
+to = "cores/zxnext/mono/host/i2s_out.v"
+sha256 = "a4e956a4c64ea7388944879b624320167744eb02ecb1fb7c8f69734a0e7f19bc"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/jtag_dbg.v"
+to = "cores/zxnext/mono/host/jtag_dbg.v"
+sha256 = "5562d6d760c1db985049915cb1b43ba89b0fba37e2eef8da7f81860d7c0870e9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/mem/ovl_font12.mem"
+to = "cores/zxnext/mono/host/mem/ovl_font12.mem"
+sha256 = "a2e0a48430d58b6cd9b1af6e2095c83a5a2406c4d0516027faecfca052a2e3d4"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/mem/ovl_font8.mem"
+to = "cores/zxnext/mono/host/mem/ovl_font8.mem"
+sha256 = "73dd4f5861066a09dbdb1c7dc80ce8e5667374aac1e38ed6712ce144fd537aa4"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/mode_ctl.v"
+to = "cores/zxnext/mono/host/mode_ctl.v"
+sha256 = "c4de6fd49be113c941fa5a3685f42e0dcc5cd307de557ba81b16daf0c0a3ca6d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/variants/zxnext/mode_req.v"
+to = "cores/zxnext/mono/host/mode_req.v"
+sha256 = "14615b0088b9b351d0a8c36c4b3381e0ae873442c15e41abbfa2463534ef3b01"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/variants/zxnext/overlay.v"
+to = "cores/zxnext/mono/host/overlay.v"
+sha256 = "0fecd290219615a19ba4078d0b6eac0158cfee89ec5018e3bdf737f8db861774"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/pal_ram.v"
+to = "cores/zxnext/mono/host/pal_ram.v"
+sha256 = "edfad4b74fb88e9c122f74d2359b11e69ca56a50e6ad6c956744656b6e1a37bd"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/pins.xdc"
+to = "cores/zxnext/mono/host/pins.xdc"
+sha256 = "4285a41fb9db6ab860be263191ba739110a3cf20e22a16496595c2aa7957632f"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/pix_layer.v"
+to = "cores/zxnext/mono/host/pix_layer.v"
+sha256 = "8a6bd970465bdac750580fda1e0e9229c6748e00569881c0d01fbf26e72c5ab9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/pktport_host.v"
+to = "cores/zxnext/mono/host/pktport_host.v"
+sha256 = "1992075a38a2f9641193fcfa67cc8d104e9df46955d24a6fe783d70312535809"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/portlock_clk.v"
+to = "cores/zxnext/mono/host/portlock_clk.v"
+sha256 = "9557a50c17396c6f9ae13413486ad33ff042e9ee558107f2d1e4e0e973ae7ba8"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/pseudo_dpram_8x32_x7.vhd"
+to = "cores/zxnext/mono/host/pseudo_dpram_8x32_x7.vhd"
+sha256 = "dcd5b331c2c0928a24750e90a370a973f9d7a52410693286ca9da3c61b7201c1"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/reu_ddr_map.v"
+to = "cores/zxnext/mono/host/reu_ddr_map.v"
+sha256 = "79086cfb382b6cdb5242f674b4ad65ae072ebe446a5380cb4d32af68e0c029bf"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/rv_dbg.v"
+to = "cores/zxnext/mono/host/rv_dbg.v"
+sha256 = "32579aa9737ea91b8bee0b72004a25b5d157701ccf98895d435c65861d07e5f5"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/rv_dcache.vhd"
+to = "cores/zxnext/mono/host/rv_dcache.vhd"
+sha256 = "a1cdb64201875efe2f02c434002e6e0bf461706fb0fbf8d9cd49a488dc1b376d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/rv_icache.vhd"
+to = "cores/zxnext/mono/host/rv_icache.vhd"
+sha256 = "6bdb07d1de94fa277d5a9a814c0f8718075ff06b816a49a347e97c49170d631e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/rvlite_wrapper_dc.vhd"
+to = "cores/zxnext/mono/host/rvlite_wrapper_dc.vhd"
+sha256 = "28012962994c96b5426fe792929eb64468cd8990b183573dd0d49f35f215f3d9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/variants/zxnext/top.v"
+to = "cores/zxnext/mono/host/top.v"
+sha256 = "27bac871b573a35740dc9dd6276cc315698176760561099cfe4c85043c408de0"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/trx_gain.v"
+to = "cores/zxnext/mono/host/trx_gain.v"
+sha256 = "fcd5d2eb97271b07cd1f69459ac0d71cbfab026778e744644537b7e093fde497"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/trx_tone.v"
+to = "cores/zxnext/mono/host/trx_tone.v"
+sha256 = "c705f7e9bf822a32804c871d649016b72d93aaab998b9aa980b423861b81121a"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/uci_unit.vhd"
+to = "cores/zxnext/mono/host/uci_unit.vhd"
+sha256 = "705179702e4be82a2d0235d6c9cb1706f79dedadcdbab760fd7c1219e697fc2a"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ui_buttons.v"
+to = "cores/zxnext/mono/host/ui_buttons.v"
+sha256 = "c275c19ecf8826bce31eb0a7e4cddd49ef3b7b4fc2124d188a1ef5055217bb03"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/ultimate_sys.vhd"
+to = "cores/zxnext/mono/host/ultimate_sys.vhd"
+sha256 = "677c80f22174fa511322cb6657d806756ef0dd869930b0fef79963c00bd35a57"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/usb_dpram.vhd"
+to = "cores/zxnext/mono/host/usb_dpram.vhd"
+sha256 = "a82bd587f45786ffffdc016840d1b388e74f1d5ad663d0d91f5d1089b4c37af0"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/usb_phy.v"
+to = "cores/zxnext/mono/host/usb_phy.v"
+sha256 = "edf86e3ce3ad9783da85f123a61ba31a3a3ba59403c67a730522e5c3bbf26a82"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/usb_pins.xdc"
+to = "cores/zxnext/mono/host/usb_pins.xdc"
+sha256 = "a54bef36e0616d4a55b58e5838c1d909aca4e0110cead44879c516c1bd3a99e2"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/host-platform/large-core-host/vic_scaler.v"
+to = "cores/zxnext/mono/host/vic_scaler.v"
+sha256 = "256ffaa8d4cd613d603e058316ab82eb42959f03ff75958f09a402f026e28e6e"
+mode = "100644"
+
+[[source]]
+id = "io-chips/io-zxnext-peripherals"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/copper.vhd"
+to = "cores/zxnext/rtl/device/copper.vhd"
+sha256 = "09c76d9d197024a73448133b4b26ce21f786bdf8aebaced73bdf4e6ea4993b3b"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/ctc.vhd"
+to = "cores/zxnext/rtl/device/ctc.vhd"
+sha256 = "d84fca891e9c55ead4a9c81c16dd4fb80e94dc9342ed0d3f42306e9ba6b4c1da"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/ctc_chan.vhd"
+to = "cores/zxnext/rtl/device/ctc_chan.vhd"
+sha256 = "d7bcbab16de988c5bb65bdfdc9ff4efc3de4009bc497fafeebd40dfd15012195"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/divmmc.vhd"
+to = "cores/zxnext/rtl/device/divmmc.vhd"
+sha256 = "155b296f2fd49d1cd58bae3677e27f8b96868d72787798a70293ad1d07147552"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/dma.vhd"
+to = "cores/zxnext/rtl/device/dma.vhd"
+sha256 = "effe46bf9b31094b9ce9dc6a34958b770e4ad83c53aa5e3c26dd96abd57386c7"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/im2_control.vhd"
+to = "cores/zxnext/rtl/device/im2_control.vhd"
+sha256 = "b0e0dcbf23b9680c4080f6b7d917a5d9adc674f767876c0aae433e795a69e7fd"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/im2_device.vhd"
+to = "cores/zxnext/rtl/device/im2_device.vhd"
+sha256 = "61dd77eb5f7e82142da58511fe65262d73e09adcdf3cb4ac95e3af7e6be521bc"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/im2_peripheral.vhd"
+to = "cores/zxnext/rtl/device/im2_peripheral.vhd"
+sha256 = "95000cd9980a4b6de5947d252602d7d6f82763a5b39340d179755e54bd55488e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/multiface.vhd"
+to = "cores/zxnext/rtl/device/multiface.vhd"
+sha256 = "8b95a6cf9a3463bbd5857718f5e1a652a8ebdbfb95c1e80a8656f5689060620c"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/peripherals.vhd"
+to = "cores/zxnext/rtl/device/peripherals.vhd"
+sha256 = "0820ce26284a113e234908808db58ccbf70d7e397fa104cd2a51cce69b00b3de"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/asymmetrical_debounce.vhd"
+to = "cores/zxnext/rtl/misc/asymmetrical_debounce.vhd"
+sha256 = "d1dfd8acc0acdb57c2a4e6f09665ebbee19ffe519400e461623ffb54488d2856"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/debounce.vhd"
+to = "cores/zxnext/rtl/misc/debounce.vhd"
+sha256 = "d1175b9f3839fe54ba92ca04f3ccc5642361e1a0ec543e752292addb4d607bfb"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/relaxation.vhd"
+to = "cores/zxnext/rtl/misc/relaxation.vhd"
+sha256 = "72e4af5253a78e090474218e5aaaf4fd7965d294e2c9713b7e4087bd9bb19f34"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/symmetric_relaxation.vhd"
+to = "cores/zxnext/rtl/misc/symmetric_relaxation.vhd"
+sha256 = "ab277b416a042a2651b5f72ca15315adefe8b30029da86505655bb4d61052789"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/synchronize.vhd"
+to = "cores/zxnext/rtl/misc/synchronize.vhd"
+sha256 = "59e10efd2081d5ff236f2dc1d21aae0211d3a9705406b59429a255d148cd7328"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/fifop.vhd"
+to = "cores/zxnext/rtl/serial/fifop.vhd"
+sha256 = "edf264e08676a843c9a3dc1c56ca5fa4b7c39e4d3731dc10c79c4a5d1f9f1f29"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/spi_master.vhd"
+to = "cores/zxnext/rtl/serial/spi_master.vhd"
+sha256 = "4ed722b49b5a2afcc800dd9ecfac93d5266f648b7bb66e66bd7f62a894e09274"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/uart.vhd"
+to = "cores/zxnext/rtl/serial/uart.vhd"
+sha256 = "0de734af0ddb4e546e96e632ce991430ab86d4c67014e150f4a7244e5f561141"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/uart_rx.vhd"
+to = "cores/zxnext/rtl/serial/uart_rx.vhd"
+sha256 = "0f46f8f121eab9c408ebb878d6a1a30627e9bbc7de2e169a9ce835399afe07b5"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/io-chips/io-zxnext-peripherals/uart_tx.vhd"
+to = "cores/zxnext/rtl/serial/uart_tx.vhd"
+sha256 = "eb228cf33448099a26ff9a453896747e9194f2a948e2d1b911e0b19d43fdabce"
+mode = "100644"
+
+[[source]]
+id = "reference-machines/ddt-mandelbrot"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/gtp_pins.xdc"
+to = "cores/zxnext/mono/host/gtp_pins.xdc"
+sha256 = "15c16bfc09b3312791c94c1538b62c471a3f7958920dc3ebafd0925eaff7edba"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/LICENSE-APACHE"
+to = "cores/zxnext/mono/host/hdmi_enc/LICENSE-APACHE"
+sha256 = "7c6c1ea9fbe1f376e2fc1ff4b0e5fe3f9896dd41f9fff101b7e69994a55f0d56"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/LICENSE-MIT"
+to = "cores/zxnext/mono/host/hdmi_enc/LICENSE-MIT"
+sha256 = "b39d2287911147fbe58a5a288aa0f2a38b4459575e168551c2a3e3853e01536d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/audio_clock_regeneration_packet.sv"
+to = "cores/zxnext/mono/host/hdmi_enc/audio_clock_regeneration_packet.sv"
+sha256 = "c07e7b7b928792464d69f34d41b56fec380d2c4829f66bd864db383a2f326464"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/auxiliary_video_information_info_frame.sv"
+to = "cores/zxnext/mono/host/hdmi_enc/auxiliary_video_information_info_frame.sv"
+sha256 = "67a76d1f52e149306115f67180874bdfd63cd64def86ea3bc8124f83cedd412d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/packet_assembler.sv"
+to = "cores/zxnext/mono/host/hdmi_enc/packet_assembler.sv"
+sha256 = "9345b3f303b4fed881a06856d62e43b93ba64376f50ca93165d0111e600ee822"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/packet_picker.sv"
+to = "cores/zxnext/mono/host/hdmi_enc/packet_picker.sv"
+sha256 = "b73a96bc5dc89ad9df82d0757883edb5e70038d6638857d6459a65c69662d083"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_enc/tmds_channel.sv"
+to = "cores/zxnext/mono/host/hdmi_enc/tmds_channel.sv"
+sha256 = "24bc60b92e12b2b9b9ab1a5f52ef6785a3f582aa40f3771015c1ac46d1086d91"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/hdmi_gtp.v"
+to = "cores/zxnext/mono/host/hdmi_gtp.v"
+sha256 = "d651cc7d8c165b14bf7767b19e3eee942b180bddf01df0c9f2f090bf20bdda0c"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/ddt-mandelbrot/mono/host/tmds_rep.v"
+to = "cores/zxnext/mono/host/tmds_rep.v"
+sha256 = "e03eb52fc0bb63b5d80b1163e2ef1b9c6367ba2ce1dc3c3bec5cb70edfa12eed"
+mode = "100644"
+
+[[source]]
+id = "reference-machines/zx-spectrum-next"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/core_timing.tcl"
+to = "cores/zxnext/core_timing.tcl"
+sha256 = "d42ea30bd56691cf8db43bd51d28d1d183ff2a93dd3ef4424166c60238f52e77"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/gen/zxnext.v"
+to = "cores/zxnext/gen/zxnext.v"
+sha256 = "3a842152c6b24f9226153b9d7fec387ef5d5461f39624a80f97b1f3222659cec"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/gen/zxnext.vhd.sha256"
+to = "cores/zxnext/gen/zxnext.vhd.sha256"
+sha256 = "bda07df04fe237643c0cacc0e7b4b41bb4cdb90b5419f52caa35adbcab50758e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/gen/zxnext_ghdl.v.gz"
+to = "cores/zxnext/gen/zxnext_ghdl.v.gz"
+sha256 = "1482426dd89f426c285f1b0b2b482a2eed48e8db0b655c98b767e0e24ffaac39"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/ip/zxn_ip.vhd"
+to = "cores/zxnext/ip/zxn_ip.vhd"
+sha256 = "9c65c2eca168f6b9d3cff71980935fa8023646885de8689d65ebafc4bfd2fc21"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/layer2_zxnext.v"
+to = "cores/zxnext/layer2_zxnext.v"
+sha256 = "1ef6412ac4298449cbc1d3e7bf2769de41d57ffc289ace39a2e338fef3f8fb66"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/mono/build_mono.tcl"
+to = "cores/zxnext/mono/build_mono.tcl"
+sha256 = "4e93a714ffd70be9c7620d99e1452869111ee952376445b5101038812b4ea950"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/rtl/COPYING"
+to = "cores/zxnext/rtl/COPYING"
+sha256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/rtl/NOTICE"
+to = "cores/zxnext/rtl/NOTICE"
+sha256 = "d129af6ca5a737c89b058398ee87d594f812b2af819b5c85e2ebea53d100dddb"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/rtl/SHA256SUMS"
+to = "cores/zxnext/rtl/SHA256SUMS"
+sha256 = "18825bd97e0a60e5f2d15558220a6916b6e59b780bbd25c98359e3cb626c03d1"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/rtl/zxnext.vhd"
+to = "cores/zxnext/rtl/zxnext.vhd"
+sha256 = "f02e4dd0d7431b661578f8542c4aefdc76d3312b74cdc223e5c3bfce2df8a0f6"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_audio.v"
+to = "cores/zxnext/trx/zxn_audio.v"
+sha256 = "accacab3f5366959c68e124cbd1cf22f180e862a85e97f8024a2790a56621b1d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_clk.v"
+to = "cores/zxnext/trx/zxn_clk.v"
+sha256 = "b0ddf0d4365e21292db36fe832b834d691fd419b8e5dc2300cb494bbca647eb9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_core.v"
+to = "cores/zxnext/trx/zxn_core.v"
+sha256 = "9a98d69e85bae4ffcecbd64cab29e74e3e007130f3a1f9a5393203b3583e093d"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_i2c.v"
+to = "cores/zxnext/trx/zxn_i2c.v"
+sha256 = "71436ca8be6323db361865c351aee61299a729c364822a94e088227d4e1c4810"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_keyhold.v"
+to = "cores/zxnext/trx/zxn_keyhold.v"
+sha256 = "39396aabd52a7a56abd580ae7741faa1f9a35da6810f24592cbea9a97a866145"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_keys.v"
+to = "cores/zxnext/trx/zxn_keys.v"
+sha256 = "3ef0bf5ad5bcdb4d06cdd8d0fbe062398bd70e73b4ce9b3fbabe98370f9a7ed2"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_mem.v"
+to = "cores/zxnext/trx/zxn_mem.v"
+sha256 = "2bc9cf8113462460fe09000253ae08d95df9f32f6c2dfaaeda5a2ac66209a0f5"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_pixw.v"
+to = "cores/zxnext/trx/zxn_pixw.v"
+sha256 = "4e46ae7daeb6ff0a383907a06472fb6d3858630a79274262ee41e9383a68c5d9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_regs.v"
+to = "cores/zxnext/trx/zxn_regs.v"
+sha256 = "ce3b4efa074d27411762edcce1f886400d0212bd0c50ff5dbe5e710370f38ae9"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/reference-machines/zx-spectrum-next/trx/zxn_sd.v"
+to = "cores/zxnext/trx/zxn_sd.v"
+sha256 = "a67c97fa36d6fb6339c67495f527ed196c2462fe2cd36e9d20081cc4b1bfe7cc"
+mode = "100644"
+
+[[source]]
+id = "sound-chips/sound-zxnext-audio"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/audio_mixer.vhd"
+to = "cores/zxnext/rtl/audio/audio_mixer.vhd"
+sha256 = "cbfef63ef75539188d831e38fb5d1d9f0f68af44e234068a3260ee6f0c61942e"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/dac.vhd"
+to = "cores/zxnext/rtl/audio/dac.vhd"
+sha256 = "9bef96119508463eb4c8e0fa60d3a64be7b87f847f6fc5d30eb2d11014a844ca"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/i2s.vhd"
+to = "cores/zxnext/rtl/audio/i2s.vhd"
+sha256 = "d1e8228d462e27efbb708d35c36eb10a413aecf8efb9647eb5b3b65a732d5cd0"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/i2s/i2s_master.vhd"
+to = "cores/zxnext/rtl/audio/i2s/i2s_master.vhd"
+sha256 = "97ffa8b9aa64abb8b5bda008ffe5bc1d98f387cbaa53a2ec3c1a66ee85ba76b2"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/i2s/i2s_receive.vhd"
+to = "cores/zxnext/rtl/audio/i2s/i2s_receive.vhd"
+sha256 = "53521a78e51d92bfb249bb91d76ec2ddebb35744438ce8f13138f422fa1b2929"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/i2s/i2s_slave.vhd"
+to = "cores/zxnext/rtl/audio/i2s/i2s_slave.vhd"
+sha256 = "baa7c274d559effc3ae228d68c76ad5f3f1bb7f44cd6263efcdca2b0ce1e4167"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/i2s/i2s_transmit.vhd"
+to = "cores/zxnext/rtl/audio/i2s/i2s_transmit.vhd"
+sha256 = "af4bd4e81559ecaf7dbb9b478870f1040c6209b524341c3212991d28fb2ed554"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/pwm.vhd"
+to = "cores/zxnext/rtl/audio/pwm.vhd"
+sha256 = "113aaf10024300b8c71e7e580f032318f149c6dc95441a4f19afcf392593a633"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/soundrive.vhd"
+to = "cores/zxnext/rtl/audio/soundrive.vhd"
+sha256 = "8307ba863862f094616b696515940cdadbdc6db675213c76cee09be19a61176f"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/turbosound.vhd"
+to = "cores/zxnext/rtl/audio/turbosound.vhd"
+sha256 = "90a7592134d4f79b6a7be18b08776f36db5fe1070eb84f2cc23f8efd277b0b86"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/sound-chips/sound-zxnext-audio/ym2149.vhd"
+to = "cores/zxnext/rtl/audio/ym2149.vhd"
+sha256 = "f08734b72d5c8f450afb1fc17c9dba80b59b1321958aa078e42f4d6fc4cce422"
+mode = "100644"
+
+[[source]]
+id = "video-chips/video-zxnext"
+release = "kit-0.1.0"
+repository = "trx64-mc/sdk-foundation"
+commit = "082106aa073d8b38099ebea94d0d2959673d7310"
+archive_sha256 = "26c3f783da602fef5f16856bac67f8845cb503f728f284d5d81d8024e1f21096"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/layer2.vhd"
+to = "cores/zxnext/rtl/video/layer2.vhd"
+sha256 = "94dd54df28b84d86cd97a850775196c377af47ee46e81f7fb99a00587d60b214"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/lores.vhd"
+to = "cores/zxnext/rtl/video/lores.vhd"
+sha256 = "a0382d77e35de66188289a9e8834feb77382f0cf9a1ef2cd155f1cd3c4e9f7dd"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/sprites.vhd"
+to = "cores/zxnext/rtl/video/sprites.vhd"
+sha256 = "65527f74ce59ce2cb4c3cb5dd844500380e37b20d79ac73d8b2c6aa901fbaa52"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/tilemap.vhd"
+to = "cores/zxnext/rtl/video/tilemap.vhd"
+sha256 = "c5e5d25f4a3c852cb4b283a14a011d9e8aa3c1fe5cd563e66b5e4ba7eeeadf63"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/zxula.vhd"
+to = "cores/zxnext/rtl/video/zxula.vhd"
+sha256 = "f36ec9716a18999660a554550b6d56a10d2d486fc0e7372ba34e6e2e9f466a06"
+mode = "100644"
+
+[[source.file]]
+from = "blocks/video-chips/video-zxnext/zxula_timing.vhd"
+to = "cores/zxnext/rtl/video/zxula_timing.vhd"
+sha256 = "30a5f62d6e42bdcd2fbc28370f164020e6f61d1dd602316a0dec2b8b66e0a1fc"
+mode = "100644"
