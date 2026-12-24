@@ -63,9 +63,16 @@ enum { BOARD_AUTO = 0, BOARD_ID_MAX = 3 };
 static const char *const board_names[] = { "Auto", "Issue 2", "Issue 4", "Issue 5" };
 static const uint8_t board_ids[4] = { BOARD_ID_MAX, 0, 2, 3 };         // the first is the fallback of Auto
 
+// The card's state. engines_of comes first: its first call for a context empties the state, so a mount made before it would be lost.
+static SecState &sec_of(CoreCtx *c)
+{
+    engines_of(c);
+    return sec_all();
+}
+
 static uint8_t auto_board(CoreCtx *c)
 {
-    SecUnit &u = sec_all().unit[0];
+    SecUnit &u = sec_of(c).unit[0];
     if (!u.mounted || u.folder || !u.file) {
         return board_ids[BOARD_AUTO];                  // no image (the "No SD image" notice has been given): nothing to read
     }
@@ -105,7 +112,7 @@ static const Setting settings[3] = {
 static bool mount_default(CoreCtx *c)
 {
     ZxnState *st = zxn_state(c);
-    SecState &sec = sec_all();
+    SecState &sec = sec_of(c);
     if (sec.unit[0].mounted) {
         return true;                                // the user chose an image: the default is not asked for
     }
@@ -218,7 +225,7 @@ static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
     uint32_t now = c->io->now_ms();
     if (!st->default_done && now - st->default_ms >= 1000) {
         st->default_ms = now;
-        SecState &sec = sec_all();
+        SecState &sec = sec_of(c);
         if (sec.unit[0].mounted) {
             st->default_done = true;              // the user chose an image meanwhile (Mount resets, Mount alone does not): nothing to start over
         } else if (mount_default(c)) {
