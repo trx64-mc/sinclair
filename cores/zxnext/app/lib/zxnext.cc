@@ -65,7 +65,7 @@ static const uint8_t board_ids[4] = { BOARD_ID_MAX, 0, 2, 3 };         // the fi
 
 static uint8_t auto_board(CoreCtx *c)
 {
-    SecUnit &u = engines_of(c)->sec.unit[0];
+    SecUnit &u = sec_all().unit[0];
     if (!u.mounted || u.folder || !u.file) {
         return board_ids[BOARD_AUTO];                  // no image (the "No SD image" notice has been given): nothing to read
     }
@@ -105,7 +105,7 @@ static const Setting settings[3] = {
 static bool mount_default(CoreCtx *c)
 {
     ZxnState *st = zxn_state(c);
-    SecState &sec = engines_of(c)->sec;
+    SecState &sec = sec_all();
     if (sec.unit[0].mounted) {
         return true;                                // the user chose an image: the default is not asked for
     }
@@ -218,7 +218,7 @@ static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
     uint32_t now = c->io->now_ms();
     if (!st->default_done && now - st->default_ms >= 1000) {
         st->default_ms = now;
-        SecState &sec = c->eng->sec;
+        SecState &sec = sec_all();
         if (sec.unit[0].mounted) {
             st->default_done = true;              // the user chose an image meanwhile (Mount resets, Mount alone does not): nothing to start over
         } else if (mount_default(c)) {
