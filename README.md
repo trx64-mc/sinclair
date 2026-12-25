@@ -4,8 +4,8 @@ The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCor
 
 | Core | Folder | Version |
 |---|---|---|
-| ZX Spectrum 48K / 128K | `cores/zx/` | 0.3.0 |
-| ZX Spectrum Next | `cores/zxnext/` | 0.2.0 |
+| ZX Spectrum 48K / 128K | `cores/zx/` | 0.4.0 |
+| ZX Spectrum Next | `cores/zxnext/` | 0.4.0 |
 
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
