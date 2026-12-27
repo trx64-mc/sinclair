@@ -1,7 +1,8 @@
 core ZXN_ ZX Spectrum Next
 area F1 Home
   tab 1 Home
-    task Reset (closes the menu)
+    fixed Reset
+    fixed Restart Core
     task NMI: Multiface (M1 button) (closes the menu)
     media SD
     fixed Save as config...
@@ -22,7 +23,6 @@ area F5 NEXT
 area F8 System (shifted)
   tab 1 System
     heading Actions
-    fixed Restart core
     fixed Return to host menu
     fixed Power cycle
     fixed Power off

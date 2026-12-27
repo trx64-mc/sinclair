@@ -28,7 +28,7 @@ ghdl -a --std=08 -frelaxed -fsynopsys $vhd; ghdl --synth --std=08 -frelaxed -fsy
 nice -n 15 container run --rm --cpus 2 -m 4G -v "$d:/w" "$img" sh -c "$script"
 # `do` is a SystemVerilog keyword and GHDL carries the VHDL name of t80's output port into the Verilog; three places (declaration,
 # assignment, instance), counted.
-n=$(grep -c -w do "$d/t80pa.v" || true)
+n=$(grep -c -w 'do' "$d/t80pa.v" || true)
 [ "$n" = 3 ] || { echo "zx_gen: expected 3 uses of the name do, found $n"; exit 1; }
 perl -pi -e 's/\bdo\b/do_/g' "$d/t80pa.v"
 { printf '%s\n' "// T91 D3: the ZX Spectrum core's Z80 (T80pa, VHDL, rtl/T80, BSD wording, Daniel Wallner / MikeJ / Sorgelig) converted by GHDL" \

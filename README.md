@@ -1,16 +1,22 @@
 # ZX Spectrum and ZX Spectrum Next
 
-The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCore on the C64 Ultimate and the Ultimate 64 Elite II (XC7A50T).
+The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCore on the C64 Ultimate and the Ultimate 64 Elite II (XC7A50T or XC7A100T).
 
 | Core | Folder | Version |
 |---|---|---|
-| ZX Spectrum 48K / 128K | `cores/zx/` | 0.4.0 |
-| ZX Spectrum Next | `cores/zxnext/` | 0.4.0 |
+| ZX Spectrum 48K / 128K | `cores/zx/` | 0.5.0 |
+| ZX Spectrum Next | `cores/zxnext/` | 0.5.0 |
 
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
 - ZX Spectrum: 48K and 128K, tapes and snapshots.
 - ZX Spectrum Next: runs from the user's SD image.
+
+## New in 0.5.0
+
+- **For both FPGAs**: a release holds one file for a board with the XC7A50T (`zx.cor` or `zxnext.cor`) and one for a board with the XC7A100T (`zx_100T.cor` or `zxnext_100T.cor`), with the same version. F8 System of host 0.4.0 shows the board's FPGA. On the card the names are always `zx.cor` and `zxnext.cor`.
+- **`Reset` and `Restart Core`** are the first two rows of F1. `Reset` resets the machine. `Restart Core` starts the core completely new, as from the host's menu: the core, the ROMs and the settings. The files in the media slots stay in. This needs MultiCore 0.4.0; an older host loads the ROMs again and resets the machine. The rows `Reload ROMs, reset` (ZX Spectrum) and `Restart core` in F8 are gone.
+- **A new browser asks at the board**: the screen shows a question with a code, and RETURN allows it. One permission is good for the host and for all cores that have this change.
 
 ## ROMs
 
