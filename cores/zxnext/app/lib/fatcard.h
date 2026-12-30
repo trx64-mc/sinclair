@@ -11,11 +11,13 @@
 
 #include "folderhd_api.h"
 
-#define FC_ENTRIES_MAX 16384              // objects in the folder tree at mount
-#define FC_CREATED_MAX 8192               // objects the machine creates during one mount
-#define FC_INDEX_BYTES (3u << 20)         // index and names, all in all
-#define FC_META_SECTORS 1024              // written FAT and directory sectors kept in the heap; more go to the scratch file
-#define FC_RUNS_MAX 32768                 // runs of sectors in the scratch file
+#define FC_ENTRIES_MAX 8192               // objects in the folder tree at mount
+#define FC_CREATED_MAX 4096               // objects the machine creates during one mount
+#define FC_FOLDER_MAX 4096                // entries of one folder at mount: a save lists it, and the board's file manager takes a heap block for each entry
+#define FC_NAME_BYTES (1u << 20)          // names
+#define FC_SAVE_BYTES (1792u << 10)       // kept from the mount on and given to each fold-back, so that a save does not wait for memory; without it the mount is refused
+#define FC_META_SECTORS 512               // written FAT and directory sectors kept in the heap; more go to the scratch file
+#define FC_RUNS_MAX 16384                 // runs of sectors in the scratch file
 #define FC_HANDLES 6
 #define FC_RA_BYTES 4096
 #define FC_CHUNK 16384
@@ -37,8 +39,9 @@ const FolderHdApi *fatcard_table(void);
 const FcStats *fatcard_stats(CoreFile *disk);
 // A sentence for the person (a save that could not be kept, a file changed from outside, a journal made good), once each; null when there is none.
 const char *fatcard_notice(void);
-// True once after a mount: the machine has to start over before it may use the card (its system still holds the old card's FAT). Writes are dropped until fatcard_machine_reset().
+// True from a mount until the machine is let go from its next reset (fatcard_machine_started): its system still holds the old card's FAT. The core asks for the restart, serves no sector before it,
+// and ejects the card when it is refused. A write that comes all the same is refused and told, never taken in silence.
 bool fatcard_wants_reset(void);
-void fatcard_machine_reset(void);
+void fatcard_machine_started(void);
 
 #endif

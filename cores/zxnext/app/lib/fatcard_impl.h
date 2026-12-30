@@ -91,6 +91,8 @@ struct Impl {
     ~Impl();
 };
 
+extern void *g_reserve;                                         // FC_SAVE_BYTES while a card is mounted and nothing is folded back
+
 // fatcard_fold.cc
 bool fold_step(Impl &p, bool now);                              // one step; true while there is more to do now
 int fold_all(Impl &p);                                          // to the end: 0 done, else it failed and stays pending

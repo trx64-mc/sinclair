@@ -86,6 +86,7 @@ void fold_free(Impl &p)
     if (f->out) p.fs->close(f->out);
     free(f->n); free(f->q); free(f->chg); free(f->claim); free(f->ops); free(f);
     p.f = 0;
+    if (!g_reserve) g_reserve = malloc(FC_SAVE_BYTES);
 }
 
 // The run is dropped: the folder is as it was, what the machine wrote stays pending.
@@ -250,13 +251,15 @@ static bool take(Impl &p, uint32_t dir, const uint8_t *e, const char *name)
 
 static bool begin(Impl &p)
 {
+    free(g_reserve);                                                    // the room of this save (fatcard.h FC_SAVE_BYTES)
+    g_reserve = 0;
     Fold *f = p.f = (Fold *)calloc(1, sizeof(Fold));
     if (!f) return false;
     f->top = p.ptop;
     f->writes0 = p.writes;
     f->gen = p.gen++;
     f->claim = (uint8_t *)calloc(p.ncl / 8 + 2, 1);
-    f->cap = p.nh + 256;
+    f->cap = p.hcap + 256;                                              // all there can be: it does not grow while the machine keeps to FC_CREATED_MAX
     f->n = (New *)calloc(f->cap, sizeof(New));
     f->nn = p.nh;
     p.wrote = false;
@@ -430,9 +433,9 @@ static bool check(Impl &p, uint32_t i)
         bool same = true, foreign = false;
         if (!p.path(h.parent, dir, sizeof(dir)) || !p.path(i, full, sizeof(full))) return false;
         bool isdir = (h.fl & H_DIR) != 0;
-        int cap = 256, cnt;
+        int cap = FC_FOLDER_MAX + 256, cnt;
         FsEntryShort *e = 0;
-        for (;; cap *= 4) {
+        for (;; cap *= 2) {
             FsEntryShort *q = (FsEntryShort *)realloc(e, (size_t)cap * sizeof(*e));
             if (!q) { free(e); return false; }
             e = q;
@@ -765,13 +768,19 @@ bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *co
     uint8_t h[SEC];
     *count = 0;
     snprintf(j, sizeof(j), "%s/journal", work);
+    static const char *const cannot = "An earlier save on this medium is not complete and cannot be finished: is it write protected or full?";
+    uint64_t jsz;
+    bool jdir;
     CoreFile *f = fs->open(j, false);
-    if (!f) return true;
+    if (!f && !fs->stat(j, &jsz, &jdir)) return true;
+    if (!f) { snprintf(msg, mn, "%s", cannot); return false; }             // it is there: what it names must not be cleaned away
     bool ok = f->size() >= SEC && f->read(0, h, SEC) && !memcmp(h, J_MAGIC, 8) && rd32(h + 20) == crc(0, h, 20);
     uint32_t n = ok ? rd32(h + 8) : 0, len = ok ? rd32(h + 12) : 0, done = ok ? rd32(h + 24) : 0;
-    uint8_t *ops = ok && done < n && f->size() >= SEC + (uint64_t)len ? (uint8_t *)malloc(len + FC_CHUNK) : 0;
+    const bool open_ops = ok && done < n && f->size() >= SEC + (uint64_t)len;
+    uint8_t *ops = open_ops ? (uint8_t *)malloc(len + FC_CHUNK) : 0;
     ok = ops && f->read(SEC, ops, len) && crc(0, ops, len) == rd32(h + 16);
     fs->close(f);
+    if (open_ops && !ops) { snprintf(msg, mn, "Not enough memory for this folder."); return false; }
     if (!ops) return true;                                                 // never committed, or carried out: nothing to do
     uint32_t at = 0;
     for (uint32_t i = 0; ok && i < n && at + 5 <= len; i++) {
@@ -782,7 +791,7 @@ bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *co
         at += 5 + rd16(ops + at + 1) + rd16(ops + at + 3);
     }
     free(ops);
-    if (!ok) snprintf(msg, mn, "An earlier save on this medium is not complete and cannot be finished: is it write protected or full?");
+    if (!ok) snprintf(msg, mn, "%s", cannot);
     return ok;
 }
 
@@ -865,8 +874,8 @@ static bool dates(Impl &p)
         char dir[FS_PATH_MAX];
         uint32_t par = p.h[a.to].parent;
         FsEntryShort *e = 0;
-        int cap = 256, n = -1;
-        for (; p.path(par, dir, sizeof(dir)); cap *= 4) {
+        int cap = FC_FOLDER_MAX + 256, n = -1;
+        for (; p.path(par, dir, sizeof(dir)); cap *= 2) {
             FsEntryShort *q = (FsEntryShort *)realloc(e, (size_t)cap * sizeof(*e));
             if (!q) break;
             e = q;
@@ -931,11 +940,12 @@ bool fold_step(Impl &p, bool now)
             return false;
         }
         while (p.hcap < p.nh + f->nsel) {                                           // finish() must not need memory
-            uint32_t nc = p.hcap + f->nsel > FC_ENTRIES_MAX + 1 + FC_CREATED_MAX ? FC_ENTRIES_MAX + 1 + FC_CREATED_MAX : p.hcap + f->nsel;
+            uint32_t nc = p.nb + FC_CREATED_MAX;
             Host *q = nc >= p.nh + f->nsel ? (Host *)realloc(p.h, nc * sizeof(Host)) : 0;
-            if (!q) { notice("Card: %s: more than %u new files since the mount; eject the card and mount it again", p.dir, FC_CREATED_MAX); return drop(p, true, "the index is full"); }
+            if (!q) { notice("Card: %s: more than %u new files since the mount: the later ones cannot be saved", p.dir, FC_CREATED_MAX); return drop(p, true, "the index is full"); }
             p.h = q; p.hcap = nc;
         }
+        free(f->claim); f->claim = 0;                                               // room for the folders' lists
         f->st = S_CHECK;
         return true;
     case S_CHECK:

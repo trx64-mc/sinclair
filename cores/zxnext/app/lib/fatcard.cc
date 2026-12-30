@@ -112,7 +112,7 @@ uint32_t Impl::pool_add(const char *s)
     if (ptop + l > pcap) {
         uint32_t nc = pcap ? pcap * 2 : 16384;
         while (nc < ptop + l) nc *= 2;
-        char *q = nc > FC_INDEX_BYTES ? 0 : (char *)realloc(pool, nc);
+        char *q = nc > FC_NAME_BYTES ? 0 : (char *)realloc(pool, nc);
         if (!q) return NONE;
         pool = q; pcap = nc;
     }
@@ -182,6 +182,11 @@ bool Impl::scan(char *msg, int mn)
             ok = false;
             break;
         }
+        if (n > FC_FOLDER_MAX) {
+            snprintf(msg, mn, "%s has more than %u entries: use sub-folders.", d ? str(b[d].name) : "This folder", (unsigned)FC_FOLDER_MAX);
+            ok = false;
+            break;
+        }
         bool cut = false;
         for (int i = 0; i < n; i++) cut = cut || e[i].cut;
         FsEntry *full = cut ? (FsEntry *)malloc((uint32_t)n * sizeof(FsEntry)) : 0;      // only a folder with a name over 55 characters is listed with whole names
@@ -200,8 +205,8 @@ bool Impl::scan(char *msg, int mn)
             uint32_t s = pool_add(nm);
             Base *nbp = s == NONE ? 0 : add_base();
             Host *nhp = nbp ? add_host() : 0;
-            if (!nhp || nb * (uint32_t)(sizeof(Base) + sizeof(Host)) + ptop > FC_INDEX_BYTES) {
-                snprintf(msg, mn, "This folder has more than %u files and folders.", (unsigned)(nb - 1));
+            if (!nhp) {
+                snprintf(msg, mn, nb > FC_ENTRIES_MAX ? "This folder has more than %u files and folders." : "Not enough memory for this folder (after %u files).", (unsigned)(nb - 1));
                 ok = false;
                 break;
             }
@@ -688,7 +693,8 @@ Impl::~Impl()
 }
 
 // ---- the disk ----------------------------------------------------------------------------------------------------------------
-static bool g_want_reset, g_hold;
+static bool g_want_reset, g_told_early;
+void *g_reserve;
 static char g_notice[4][160];
 static int g_nin, g_nout;
 
@@ -723,7 +729,11 @@ public:
     bool write(uint64_t off, const void *buf, uint32_t len)
     {
         if (((off | len) & (SEC - 1)) || off + len > size()) return false;
-        if (g_hold) return true;                                   // the system of the old card writes its state: not onto this one
+        if (g_want_reset) {                                        // the old system writes by the old card's FAT: that must not go onto this one, and the person is told
+            if (!g_told_early) notice("Card: the machine wrote before it had started over with %s: that is not kept", p.dir, 0);
+            g_told_early = true;
+            return false;
+        }
         for (uint32_t i = 0; i < len / SEC; i++) {
             uint32_t lba = (uint32_t)(off / SEC) + i;
             p.writes++;
@@ -747,7 +757,11 @@ static FatCard *make(void)                                         // the board'
     void *m = malloc(sizeof(FatCard));
     return m ? new (m) FatCard() : 0;
 }
-static void unmake(FatCard *c) { if (c) { c->~FatCard(); free(c); } }
+static void unmake(FatCard *c)
+{
+    if (c) { c->~FatCard(); free(c); }
+    if (!g_card) { free(g_reserve); g_reserve = 0; }
+}
 
 static uint32_t t_max_cylinders(uint64_t max_bytes)               // a "cylinder" of the table is 1 MB here
 {
@@ -793,17 +807,18 @@ static uint64_t t_offer(CoreFs *fs, const char *folder, uint32_t max_mb, uint64_
     return back > max ? max : back;
 }
 
+// Takes what folderhd_parse_gb of the SDK takes: digits, then "." or "," and digits of which two count; empty is the default.
 static bool t_parse_gb(const char *t, uint64_t def, uint64_t *out)
 {
-    if (!t[0]) { *out = def; return true; }
+    if (!t || !t[0]) { *out = def; return true; }
     uint32_t v = 0, frac = 0;
-    int digits = 0;
-    for (; *t >= '0' && *t <= '9' && v < 100000; t++, digits++) v = v * 10 + (uint32_t)(*t - '0');
+    bool any = false;
+    for (; *t >= '0' && *t <= '9'; t++, any = true) { v = v * 10 + (uint32_t)(*t - '0'); if (v > 1000000) return false; }
     if (*t == '.' || *t == ',') {
         t++;
-        for (int i = 0; i < 2; i++) { frac *= 10; if (*t >= '0' && *t <= '9') { frac += (uint32_t)(*t++ - '0'); digits++; } }
+        for (uint32_t w = 10; *t >= '0' && *t <= '9'; t++, any = true, w /= 10) frac += (uint32_t)(*t - '0') * w;
     }
-    if (*t || !digits || (!v && !frac)) return false;
+    if (*t || !any) return false;
     *out = ((uint64_t)v << 30) + ((uint64_t)frac << 30) / 100;
     return true;
 }
@@ -839,9 +854,17 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
         snprintf(t, sizeof(t), "%s/%s", p.work, p.sname);
         p.host_rw = fs->save(t, "TRX64", 5);
     }
+    if (!p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { unmake(c); return 0; }
+    // what a save would have to ask for later is taken now
     p.m = (Meta *)malloc(FC_META_SECTORS * sizeof(Meta));
-    if (!p.m) snprintf(msg, mn, "Not enough memory for this folder.");
-    if (!p.m || !p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { unmake(c); return 0; }
+    Host *hq = (Host *)realloc(p.h, (p.nb + FC_CREATED_MAX) * sizeof(Host));
+    if (hq) { p.h = hq; p.hcap = p.nb + FC_CREATED_MAX; }
+    if (!g_reserve) g_reserve = malloc(FC_SAVE_BYTES);
+    if (!p.m || !hq || !g_reserve) {
+        snprintf(msg, mn, "Not enough memory for this folder.");
+        unmake(c);
+        return 0;
+    }
     if (p.st.mb > max_mb) {
         snprintf(msg, mn, "This folder needs a card of %u MB, this machine takes %u MB.", (unsigned)p.st.mb, (unsigned)max_mb);
         unmake(c);
@@ -849,7 +872,8 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
     }
     p.st.replayed = ops;
     g_card = c;
-    g_want_reset = g_hold = true;
+    g_want_reset = true;
+    g_told_early = false;
     return c;
 }
 
@@ -870,7 +894,7 @@ static bool t_idle(CoreFile *d)
 
 static void t_unmount(CoreFile *d)
 {
-    if (d == g_card) { g_card = 0; g_want_reset = g_hold = false; }
+    if (d == g_card) { g_card = 0; g_want_reset = false; }
     unmake(static_cast<FatCard *>(d));
 }
 
@@ -898,8 +922,8 @@ const char *fatcard_notice(void)
 {
     return fc::g_nout == fc::g_nin ? 0 : fc::g_notice[fc::g_nout++ & 3];
 }
-bool fatcard_wants_reset(void) { bool r = fc::g_want_reset; fc::g_want_reset = false; return r; }
-void fatcard_machine_reset(void) { fc::g_want_reset = fc::g_hold = false; }
+bool fatcard_wants_reset(void) { return fc::g_want_reset; }
+void fatcard_machine_started(void) { fc::g_want_reset = false; }
 
 struct CoreCtx;
 class LibLoader;

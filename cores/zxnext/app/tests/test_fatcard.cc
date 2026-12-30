@@ -189,7 +189,7 @@ struct Rig {
     {
         const FolderHdApi *a = fatcard_table();
         d = a->mount(&fs, &io, 0, dir, want, a->max_cylinders(1ull << 40), msg, sizeof(msg));
-        fatcard_machine_reset();
+        fatcard_machine_started();
         return d != 0;
     }
     void eject() { if (d) fatcard_table()->unmount(d); d = 0; }
@@ -256,7 +256,7 @@ static void s1_mount_and_read()
 static void s2_limits()
 {
     Rig r;
-    for (int i = 0; i < 16385; i++) { char p[60]; snprintf(p, sizeof(p), "/usb0/next/d%d/f%d.bin", i / 1000, i); r.fs.put(p, Bytes(1)); }
+    for (int i = 0; i < 8193; i++) { char p[60]; snprintf(p, sizeof(p), "/usb0/next/d%d/f%d.bin", i / 1000, i); r.fs.put(p, Bytes(1)); }
     CHECK(!r.mount());
     CHECK(strstr(r.msg, "more than") != 0);
     printf("S2: %s\n", r.msg);
@@ -265,16 +265,42 @@ static void s2_limits()
     q.fs.put("/usb0/next/" + lng + ".tap", pat(10, 1));
     std::string l60(60, 'y');
     q.fs.put("/usb0/next/" + l60 + ".tap", pat(10, 2));
+    q.fs.put("/usb0/next/huge.bin", pat(10, 3)); q.fs.size_unknown.insert("/usb0/next/huge.bin");      // listed with a size above 4 GB
     CHECK(q.mount());
     FolderHdInfo in; fatcard_table()->info(q.d, &in);
     CHECK(strstr(in.report, "1 with a name that is too long") != 0);
+    CHECK(strstr(in.report, "1 of 4 GB and more") != 0);
     Fat f(q.d); Tree t = f.tree();
-    CHECK(t.count(l60 + ".tap") && !t.count(lng + ".tap"));   // 56 to 126 characters are fine
+    CHECK(t.count(l60 + ".tap") && !t.count(lng + ".tap") && !t.count("huge.bin"));   // 56 to 126 characters are fine
     q.eject();
     struct NoFree : FakeFs { bool free_bytes(const char *, uint64_t *) { return false; } } net;     // a network drive tells no free space
     net.put("/ftp/x/a", pat(1, 1));
     char m[200];
     CHECK(!fatcard_table()->mount(&net, &q.io, 0, "/ftp/x", 1u << 30, 4096, m, sizeof(m)) && strstr(m, "network"));
+}
+
+// The size as the menu hands it over: the table of the SDK's folderhd_parse_gb. A folder that is too wide; a save after the largest mount finds its memory (the reserve is there again).
+static void s12_size_and_memory()
+{
+    struct { const char *t; bool ok; uint64_t mb; } v[] = { { "", true, 1024 }, { "2", true, 2048 }, { "0.5", true, 512 }, { "0,25", true, 256 }, { ".5", true, 512 }, { "1.", true, 1024 },
+        { "1.2599", true, 1280 }, { "0", true, 0 }, { ".", false, 0 }, { "1 GB", false, 0 }, { "-1", false, 0 }, { "1000001", false, 0 } };
+    for (auto &x : v) {
+        uint64_t o = 0;
+        CHECK_EQ(fatcard_table()->parse_gb(x.t, 1ull << 30, &o), x.ok);
+        if (x.ok) CHECK_EQ(o >> 20, x.mb);
+    }
+    Rig w;
+    for (int i = 0; i < 4097; i++) { char p[60]; snprintf(p, sizeof(p), "/usb0/next/f%d.bin", i); w.fs.put(p, Bytes(1)); }
+    CHECK(!w.mount() && strstr(w.msg, "more than 4096 entries"));
+    Rig r;
+    for (int i = 0; i < 8180; i++) { char p[80]; snprintf(p, sizeof(p), "/usb0/next/d%d/a made up file number %d.bin", i / 2045, i); r.fs.put(p, Bytes(1)); }
+    CHECK(r.mount());
+    { Fat f(r.d); f.create("one.bin", pat(100, 1)); }
+    CHECK(r.d->sync());
+    CHECK(r.host()["one.bin"] == pat(100, 1));
+    const FcStats *s = fatcard_stats(r.d);
+    CHECK_EQ(s->failed, 0);
+    printf("S12: %u objects, index and names %u KB\n", s->entries, s->index_bytes >> 10);
 }
 
 static void machine_session(Fat &f)
@@ -482,7 +508,7 @@ static void s11_clusters_change_hands()
 int main(int argc, char **argv)
 {
     static const struct { int no; void (*fn)(); } all[] = { { 1, s1_mount_and_read }, { 2, s2_limits }, { 4, s4_write_back }, { 5, s5_power_cut }, { 6, s6_outside }, { 7, s7_medium_full },
-        { 8, s8_damaged_card }, { 9, s9_idle_slices }, { 10, s10_read_during_apply }, { 11, s11_clusters_change_hands } };
+        { 8, s8_damaged_card }, { 9, s9_idle_slices }, { 10, s10_read_during_apply }, { 11, s11_clusters_change_hands }, { 12, s12_size_and_memory } };
     for (auto &a : all) {
         bool on = argc < 2;
         for (int k = 1; k < argc; k++) on = on || atoi(argv[k]) == a.no;
