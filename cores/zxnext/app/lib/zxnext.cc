@@ -1,6 +1,6 @@
 // The ZX Spectrum Next descriptor (T116, T104): no ROMs - the Next's boot ROM is in its source and the operating system and the ROMs it loads are
 // on the user's SD card image. The image is a plain file (a whole FAT card, block n at byte n x 512) chosen in the file browser, or
-// roms/zxnext/next.img on the first root that has it; the card is served block by block through the sector mailbox (sectors.h) and every block the
+// roms/zxnext/next.img on the first root that has it, or a folder that fatcard.h shows as a FAT32 card (T387); the card is served block by block through the sector mailbox (sectors.h) and every block the
 // Next writes goes straight back into the file. The mouse is a counter sink (mousesink.h). The real-time clock the Next reads from its DS1307
 // is the application's: the service writes the time into the register block once a second. The register block is cores/zxnext/trx/zxn_regs.v;
 // the picture is the core's own frame writer into the DDR2 (640 x 512, four buffers) which the host's pixel layer shows.
@@ -14,6 +14,7 @@
 #include "cores.h"
 #include "zxnext_fw.h"
 #include "sectors.h"
+#include "fatcard.h"
 #include "picture.h"
 #include "videomode.h"
 #include <stdio.h>
@@ -73,7 +74,7 @@ static SecState &sec_of(CoreCtx *c)
 static uint8_t auto_board(CoreCtx *c)
 {
     SecUnit &u = sec_of(c).unit[0];
-    if (!u.mounted || u.folder || !u.file) {
+    if (!u.mounted || !u.file) {
         return board_ids[BOARD_AUTO];                  // no image (the "No SD image" notice has been given): nothing to read
     }
     int maxid = -1;
@@ -158,6 +159,7 @@ static int zxn_init(CoreCtx *c, char *, int)
     engines_before_hold(c);                       // what the Next wrote to the card is in the file before the machine starts over
     c->io->wr(ZXN_CTRL, ZXN_HOLD);
     c->io->mode_reset(true);
+    fatcard_machine_reset();                      // the machine reads its card anew: a folder mounted before this may be written now
     wr32(c, ZXN_RAM_BASE, 0x01000000u + ZXN_W_RAM);
     wr32(c, ZXN_STAGE_BASE, 0x01000000u + ZXN_W_STAGE);
     if (!st->default_done) {                      // once: an image that was ejected stays ejected over a Reset
@@ -200,6 +202,20 @@ static void write_rtc(CoreCtx *c)
 static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
 {
     engines_of(c);
+    if (fatcard_wants_reset()) {                  // a folder was put in as the card: the system in the machine still has the old card's FAT, so it starts over (T387 D6)
+        char msg[120];
+        zxn_state(c)->default_done = true;
+        if (boot_cold_reset(c, msg, sizeof(msg))) {
+            snprintf(c->notice, sizeof(c->notice), "%s", msg);
+            c->notice_pending = true;
+        }
+    }
+    if (!c->notice_pending) {
+        if (const char *t = fatcard_notice()) {
+            snprintf(c->notice, sizeof(c->notice), "%s", t);
+            c->notice_pending = true;
+        }
+    }
     if (sec_service(c, 16)) {
         o.more = true;
     }
@@ -287,9 +303,13 @@ static const OpBind f3[] = { B_INT("key", ZXN_FKEY_F3) }, f8[] = { B_INT("key", 
 static const OpBind mnt_reset[] = { B_FILE("path") };
 static const OpBind mnt[] = { B_FILE("path"), B_INT("unit", 0) };
 
+// T387: the menu asks for the folder, then for the size in GB; the text it hands over is "<folder>/<GB>", as for the Amiga's folder disk
+static const OpBind mfold[] = { B_TEXT("path"), B_INT("unit", 0) };
+
 static const Task tasks[] = {
     { "Reset",                        "machine.cold_reset", 0,  0, true },
     { "Eject the SD image",           "sectors.eject",      sd0, 1, false },
+    { "Mount folder as SD card",      "sectors.mount_folder", mfold, 2, true, "Size of the card in GB", "sectors.folder.offer", true, "Use this folder" },
     { "F3: 50 / 60 Hz",               "zxnext.fkey",        f3, 1, false, 0, 0, false, 0, "machine" },
     { "F8: CPU speed",                "zxnext.fkey",        f8, 1, false, 0, 0, false, 0, "machine" },
     { "NMI: Multiface (M1 button)",   "zxnext.nmi_m1",      0,  0, true },
@@ -302,7 +322,7 @@ static const FileAction img_actions[] = {
 static const FileType filetypes[] = { { ".img", img_actions, 2 } };
 
 static const MediaSlot media[] = {
-    { "SD", "zxnext.sd.image", "sectors.eject", sd0, 1, 0, ".img", "Mount SD image", 0, 0 },
+    { "SD", "zxnext.sd.image", "sectors.eject", sd0, 1, 0, ".img", "Mount SD image", "Mount folder as SD card", "Mount folder as SD card" },
 };
 
 static const MemRegion zxnext_mem_regions[] = { { 0, 0x200000, MK_DDR, ZXN_W_RAM, 0, "RAM (2 MB)" } };
@@ -336,7 +356,7 @@ const CoreDesc zxnext_desc = {
     1,
     0, 0,
     settings, 3,
-    tasks, 5,
+    tasks, 6,
     filetypes, 1,
     media, 1,
     // 640 x 512 at scale 2 is 1280 x 1024, centred on 1920 x 1080 (T116 D5): a Next dot is half as wide as a line is tall, every line is written twice

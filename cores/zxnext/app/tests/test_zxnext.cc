@@ -12,6 +12,8 @@
 #include "video.h"
 #include "videomode.h"
 #include "picture.h"
+#include "sectors.h"
+#include "fatcard.h"
 
 extern const CoreDesc zxnext_desc;              // cores.h lists the shared app's cores; the ZX Spectrum Next is its own app (cores/zxnext/app/lib)
 
@@ -201,8 +203,45 @@ static bool read_file(const char *path, std::vector<uint8_t> &out)
     return true;
 }
 
+// T387: a folder as the card. The menu's operation mounts it, the service starts the machine over with it, Auto reads the board table from the folder's TBBLUE.FW through the card, and a block the
+// machine writes is served from the card and not in a file of the folder before the fold-back.
+static void folder_card()
+{
+    FakeFs fs;
+    fs.put("/usb0/next/TBBLUE.FW", fw_standin(5, 40000, 5000, false, false));
+    fs.put("/usb0/next/dot/ls", std::vector<uint8_t>(700, 0x31));
+    ZxnRig r(&fs);
+    sec_set_folderhd(fatcard_table());                         // the library's bind entry does this in the app
+    r.io.regs[ZXN_FEAT] = 0x01;
+    char msg[120];
+    CHECK_EQ(zxnext_desc.init(&r.c, msg, sizeof(msg)), 0);
+    OpResult res;
+    OpIn in[2] = { in_str("path", "/usb0/next/0.25"), in_int("unit", 0) };
+    CHECK_EQ(ops_call(&r.c, "sectors.mount_folder", in, 2, &res), OPE_OK);
+    CHECK_EQ(rd32(r.io, ZXN_SD_MOUNT + 4), 256u * 2048);
+    CHECK(strstr(sec_name(&r.c, 0), "next (folder)") != 0);
+    r.io.regs[ZXN_BOARD_ID] = 0xEE;
+    r.io.regs[ZXN_CTRL] = 0xEE;
+    r.io.post(true, 5);                                        // the old system's write, before the machine has started over
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    CHECK_EQ(r.io.regs[ZXN_CTRL], 0);                         // held and let go again
+    CHECK_EQ(r.io.regs[ZXN_BOARD_ID], 3);                     // Issue 5, from the table in the folder's file
+    CHECK(!r.io.pending());
+    uint8_t sec[512];
+    r.io.post(false, 0);
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    r.io.ddr_read(ZXN_W_STAGE, sec, 512);
+    CHECK(sec[510] == 0x55 && sec[511] == 0xAA && sec[450] == 0x0C);
+    r.io.regs[ZXN_CTRL] = 0xEE;
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    CHECK_EQ(r.io.regs[ZXN_CTRL], 0xEE);                      // once only
+    CHECK_EQ(sec_eject(&r.c, 0, msg, sizeof(msg)), 0);
+    CHECK_EQ(fs.open_files, 0);
+}
+
 int main()
 {
+    folder_card();
     // --- no image: the core still starts (its boot ROM shows its own error), and the application says what to do
     {
         FakeFs fs;
