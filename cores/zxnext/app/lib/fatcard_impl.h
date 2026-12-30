@@ -112,7 +112,7 @@ void fold_free(Impl &p);
 bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *ops, char *msg, int n);     // false: it could not be finished
 uint32_t work_clean(CoreFs *fs, const char *work, const char *keep);      // the files of the work folder but `keep`; the first number nothing left in it uses; NONE: the folder cannot be listed
 void notice(const char *fmt, const char *a, uint32_t n);
-void notice(const char *fmt, const char *a, const char *b);
+void notice2(const char *fmt, const char *a, const char *b);
 
 }
 

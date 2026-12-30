@@ -782,7 +782,7 @@ void notice(const char *fmt, const char *a, uint32_t n)
     snprintf(g_notice[g_nin & 3], sizeof(g_notice[0]), fmt, nm, (unsigned)n);
     told();
 }
-void notice(const char *fmt, const char *a, const char *b)
+void notice2(const char *fmt, const char *a, const char *b)
 {
     char nm[64];
     fs_short_name(nm, sizeof(nm), a);
@@ -1060,8 +1060,8 @@ static bool t_idle(CoreFile *d)
         const bool open = fold_applying(p);
         const uint8_t tell = open && g_refused[0] ? 2 : 1;
         if (tell > p.told_wait) {
-            if (tell == 2) notice("Card: %s: the server does not allow changes there. The save waits in %s and is tried again: do not switch off", g_refused, p.work + 1);
-            else if (open) notice("Card: %s does not take what was saved. It waits in %s and is tried again: do not switch off", p.root + 1, p.work + 1);
+            if (tell == 2) notice2("Card: %s: the server does not allow changes there. The save waits in %s and is tried again: do not switch off", g_refused, p.work + 1);
+            else if (open) notice2("Card: %s does not take what was saved. It waits in %s and is tried again: do not switch off", p.root + 1, p.work + 1);
             else notice("Card: %s does not take what was saved. It is tried again: do not switch off", p.root + 1, 0u);
             p.told_wait = tell;
         }
