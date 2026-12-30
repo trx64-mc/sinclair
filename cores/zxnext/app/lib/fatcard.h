@@ -1,0 +1,44 @@
+// A folder of a medium as a FAT32 memory card (T387). The sector engine (sectors.cc) mounts it through the folder disk table (folderhd_api.h) and sees a CoreFile; the machine sees a card with an MBR
+// and one FAT32 partition. Nothing in this library knows a machine: any core whose sector unit is a FAT card can link it.
+//   mount      the folders are listed once (names, sizes, dates), no file is read; every object gets one run of clusters. The layout stays as it is for the life of the mount.
+//   read       MBR, boot sector, FATs and directories are computed from that index when they are asked for; file sectors are read from the files.
+//   write      a written sector goes into the heap (FAT, directories) or a scratch file, never into a file of the folder, and is read back from there.
+//   fold-back  after idle_sync_ms without a write, at eject and before a reset the card is walked from its root and the folder is brought to it (fatcard_fold.cc): new content is written to
+//              files of the work folder first, then a journal of renames and patches is committed and carried out. A power cut before the commit changes nothing, one after it is made good at the next mount.
+// The work folder is <root of the medium>/trx64/card<unit>.
+#ifndef FATCARD_H
+#define FATCARD_H
+
+#include "folderhd_api.h"
+
+#define FC_ENTRIES_MAX 16384              // objects in the folder tree at mount
+#define FC_CREATED_MAX 8192               // objects the machine creates during one mount
+#define FC_INDEX_BYTES (3u << 20)         // index and names, all in all
+#define FC_META_SECTORS 1024              // written FAT and directory sectors kept in the heap; more go to the scratch file
+#define FC_RUNS_MAX 32768                 // runs of sectors in the scratch file
+#define FC_HANDLES 6
+#define FC_RA_BYTES 4096
+#define FC_CHUNK 16384
+#define FC_SLICE_MS 20                    // the longest the fold-back holds the poll, one host operation aside
+#define FC_BATCH 64                       // changes of one journal: a read that has to wait for it waits for this many at most
+#define FC_RESERVE_BYTES (16u << 20)      // space of the medium that is never promised
+#define FC_MAX_MB 131072                  // 128 GB
+#define FC_UNCLEAR_MS 10000               // a card in the middle of a change is left alone this long
+
+struct FcStats {
+    uint32_t entries, skipped, index_bytes, mb, spc, clusters, used;      // the mount
+    uint32_t meta, runs, scratch_sectors, lost;                           // written sectors now
+    uint32_t walks, runs_done, aborted, failed, replayed;
+    uint32_t created, replaced, patched, moved, deleted, conflicts, kept;
+    uint32_t slice_max_ms, host_reads;
+};
+
+const FolderHdApi *fatcard_table(void);
+const FcStats *fatcard_stats(CoreFile *disk);
+// A sentence for the person (a save that could not be kept, a file changed from outside, a journal made good), once each; null when there is none.
+const char *fatcard_notice(void);
+// True once after a mount: the machine has to start over before it may use the card (its system still holds the old card's FAT). Writes are dropped until fatcard_machine_reset().
+bool fatcard_wants_reset(void);
+void fatcard_machine_reset(void);
+
+#endif
