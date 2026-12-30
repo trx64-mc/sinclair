@@ -7,7 +7,7 @@
 namespace fc {
 
 enum { SEC = 512, NONE = 0xFFFFFFFFu, PART_LBA = 2048, NAME_BUF = 780 };      // 255 UTF-16 units are 765 bytes of UTF-8 at most
-enum { H_DIR = 1, H_GONE = 2, H_KEPT = 4, H_RO = 8 };                          // KEPT: the host object stays as it is and is no part of the card any more
+enum { H_DIR = 1, H_GONE = 2, H_KEPT = 4, H_RO = 8, H_OUT = 16 };              // OUT: it was removed outside while the card still had it; KEPT: the host object stays as it is and is no part of the card any more
 
 struct Base {                 // an object as the card shows it at mount; never changes
     uint32_t pos, cnt;        // first cluster (of an object without one: where the next begins), clusters
@@ -56,7 +56,7 @@ struct Impl {
     uint32_t gen, done_gen;                                     // gen: counts the writes' epochs (one per fold-back), a sector with gen > done_gen is not folded back
     bool wrote; uint32_t last_write, retry_at, writes;
     char sname[16]; uint32_t wbase, told, batches; bool jbad;   // the scratch file's name; the next number of a work file; a journal that may or may not have been committed
-    uint32_t jn;                                                // work files of dropped runs that are still there: numbers wbase to wbase + jn - 1
+    bool nleft;                                                 // new content of dropped runs may still be in the work folder: numbers from wbase on
     Hnd hnd[FC_HANDLES]; uint32_t use;
     uint8_t ra[FC_RA_BYTES]; uint32_t ra_h; uint32_t ra_off, ra_len, ra_next, ra_nh;
     Fold *f;
@@ -104,8 +104,8 @@ extern void *g_reserve;                                         // FC_SAVE_BYTES
 // fatcard_fold.cc
 bool fold_step(Impl &p, bool now);                              // one step; true while there is more to do now
 int fold_all(Impl &p);                                          // to the end: 0 done, else it failed and stays pending
-void fold_settle(Impl &p, bool now);                            // a journal that is being carried out is finished (a file has to be read); now: also before the next try is due
-void fold_where(const Impl &p, char *path, int n);              // the path of a file while a journal waits in the middle: the renames that are done are followed
+void fold_settle(Impl &p);                                      // a journal that is being carried out is finished: a file has to be read and is not where the noted steps say
+void fold_where(const Impl &p, uint32_t i, char *path, int n);              // the path of a file while a journal waits in the middle: the renames that are done are followed
 bool fold_applying(const Impl &p);
 int here(CoreFs *fs, const char *path, bool *dir);              // 1 there, 0 not there, -1 it cannot be told
 void fold_free(Impl &p);

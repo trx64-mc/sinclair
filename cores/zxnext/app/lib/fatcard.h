@@ -4,7 +4,7 @@
 //   read       MBR, boot sector, FATs and directories are computed from that index when they are asked for; file sectors are read from the files.
 //   write      a written sector goes into the heap (FAT, directories) or a scratch file, never into a file of the folder, and is read back from there.
 //   fold-back  after idle_sync_ms without a write, at eject and before a reset the card is walked from its root and the folder is brought to it (fatcard_fold.cc): new content is written to
-//              files of the work folder first, then a journal of renames and patches is committed and carried out. A power cut before the commit changes nothing, one after it is made good at the next mount.
+//              files of the work folder first, then a journal of renames is committed and carried out. A power cut before the commit changes nothing, one after it is made good at the next mount.
 // The work folder is <root of the medium>/trx64/card<unit>.
 //   a share    a folder on a network drive (SMB, NFS: a drive of the file manager with any name but SD and USB<n>) works the same, but the scratch file lies on the SD card or a USB stick, a journal
 //              holds fewer changes (a read waits for it, zxn_sd.v holds the machine for 2.7 s) and "a file is not there" is believed only from a listing. An FTP folder has no free space to tell: refused.
@@ -25,7 +25,7 @@
 #define FC_RA_BYTES 4096
 #define FC_CHUNK 16384
 #define FC_SLICE_MS 20                    // the longest the fold-back holds the poll, one host operation aside
-#define FC_BATCH 64                       // changes of one journal: a read that has to wait for it waits for this many at most
+#define FC_BATCH 64                       // changes of one journal (more only when they need each other's names)
 #define FC_BATCH_NET 4                    // the same on a share, where one step of a journal is about 25 round trips
 #define FC_READ_MS 2200                   // a read that fails is tried again for this long (a share connects again after 2 s), then the medium counts as gone
 #define FC_RETRY_MS 5000                  // the pause after a save that failed
@@ -38,7 +38,7 @@ struct FcStats {
     uint32_t entries, skipped, index_bytes, mb, spc, clusters, used;      // the mount
     uint32_t meta, runs, scratch_sectors, lost;                           // written sectors now
     uint32_t walks, runs_done, aborted, failed, replayed;
-    uint32_t created, replaced, patched, moved, deleted, conflicts, kept;
+    uint32_t created, replaced, moved, deleted, conflicts, kept;
     uint32_t slice_max_ms, host_reads;
 };
 

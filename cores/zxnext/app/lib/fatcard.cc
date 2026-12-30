@@ -493,7 +493,7 @@ CoreFile *Impl::file_of(uint32_t i)
     }
     char p[FS_PATH_MAX];
     if (!path(i, p, sizeof(p))) return 0;
-    fold_where(*this, p, sizeof(p));
+    fold_where(*this, i, p, sizeof(p));
     CoreFile *f = fs->open(p, false);
     if (!f) return 0;
     if (hnd[lru].f) fs->close(hnd[lru].f);
@@ -521,12 +521,10 @@ bool Impl::base_read(uint32_t lba, uint32_t n, uint8_t *buf, uint32_t *got)
     uint32_t off = k * SEC;
     memset(buf, 0, n * SEC);
     if (k * (uint64_t)SEC >= b[i].size || (h[i].fl & H_GONE)) return true;
-    fold_settle(*this, false);                                              // no file is on its way between two names now, or it is known where it waits (fold_where)
-    if (h[i].fl & H_GONE) return true;
     CoreFile *f = file_of((uint32_t)i);
     uint64_t fr;
     if (!f && fold_applying(*this) && fs->free_bytes(dir, &fr)) {           // a step that was done and could not be noted
-        fold_settle(*this, true);
+        fold_settle(*this);
         if (h[i].fl & H_GONE) return true;
         f = file_of((uint32_t)i);
     }
