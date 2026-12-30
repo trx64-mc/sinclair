@@ -463,7 +463,9 @@ static void s3_share()
         idle(r, 20000);                                                     // each call to the server hangs for 6 s; the save fails at the second
         CHECK(fatcard_table()->dirty(r.d)); CHECK(noticed("do not switch off"));
         r.io.delay_ms(10000); t0 = r.io.t; fatcard_table()->idle_slice(r.d);
-        CHECK_EQ(r.io.t, t0);                                               // no new try for 30 s: each stops the menu for 6
+        CHECK_EQ(r.io.t, t0);                                               // no new try for 30 s: each stops the menu
+        r.io.delay_ms(20001); t0 = r.io.t; fatcard_table()->idle_slice(r.d);
+        CHECK(r.io.t > t0 && r.io.t - t0 <= 12000);                         // two calls that hang at most
         CHECK(!r.d->read((uint64_t)f.lba(e.first) * 512 + 65536, b, 512)); CHECK(fatcard_gone()); CHECK(noticed("does not answer"));
         CHECK(!r.d->write((uint64_t)f.lba(e.first) * 512, b, 512));
         CHECK(!r.d->sync());                                                // the eject is refused: the write is still here

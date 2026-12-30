@@ -117,7 +117,7 @@ static bool drop(Impl &p, bool failed, const char *why)
         p.ptop = f->top;
         if (f->out) { p.fs->close(f->out); f->out = 0; }
         if ((f->st == S_MAT || f->st == S_COMMIT) && p.jn < f->nsel) p.jn = f->nsel;
-        if (!p.jbad) drop_work(p);                                       // else the journal may name them: they go when it is gone
+        if (!failed) drop_work(p);                                       // else before the next try: the medium may not answer now, and a journal may name them
     }
     fold_free(p);
     p.wrote = true;
@@ -461,7 +461,7 @@ static bool check(Impl &p, uint32_t i, bool names)
         bool dr;
         if (!p.path(i, full, sizeof(full))) return false;
         if (p.fs->stat(full, &sz, &dr)) return true;
-        if (listed(p.fs, full) || !p.fs->free_bytes(p.root, &sz)) return false;
+        if (listed(p.fs, full)) return false;
         n.none = true;                                                  // removed from outside: there is nothing to move, a folder is made anew
         return true;
     }
@@ -747,6 +747,8 @@ static int listed(CoreFs *fs, const char *path)
     char up[FS_PATH_MAX + 64];
     const char *s = strrchr(path, '/');
     if (!s || s == path || (size_t)(s - path) >= sizeof(up)) return -1;
+    snprintf(up, sizeof(up), "%.*s", (int)(strcspn(path + 1, "/") + 1), path);
+    if (!fs->free_bytes(up, &sz)) return -1;                               // the medium does not answer: not one wait for each folder on the way up
     memcpy(up, path, (size_t)(s - path)); up[s - path] = 0;
     int cap = FC_FOLDER_MAX + 256, n = -1;
     FsEntryShort *e = 0;
@@ -1015,7 +1017,11 @@ bool fold_step(Impl &p, bool now)
             if (here(p.fs, j, 0) && !p.fs->remove(j)) return drop(p, true, "the medium does not take changes");
             p.jbad = false;
         }
-        drop_work(p);
+        if (p.jn) {
+            uint64_t fr;
+            if (!p.fs->free_bytes(p.root, &fr)) return drop(p, true, "the medium does not answer");     // once, not once for each file: a server that hangs takes seconds for each
+            drop_work(p);
+        }
         if (!begin(p)) return drop(p, true, "not enough memory");
         return true;
     }
