@@ -742,6 +742,13 @@ public:
 
 static FatCard *g_card;
 
+static FatCard *make(void)                                         // the board's library has no new that can say no
+{
+    void *m = malloc(sizeof(FatCard));
+    return m ? new (m) FatCard() : 0;
+}
+static void unmake(FatCard *c) { if (c) { c->~FatCard(); free(c); } }
+
 static uint32_t t_max_cylinders(uint64_t max_bytes)               // a "cylinder" of the table is 1 MB here
 {
     uint64_t mb = max_bytes >> 20;
@@ -777,10 +784,10 @@ static uint64_t t_offer(CoreFs *fs, const char *folder, uint32_t max_mb, uint64_
     uint64_t back, max = (uint64_t)max_mb << 20;
     if (!backing(fs, folder, &back)) return max;                  // the mount says why
     if (back < at_least) {
-        FatCard *c = new (std::nothrow) FatCard();
+        FatCard *c = make();
         char msg[120];
         if (c && set_paths(c->p, fs, 0, 0, folder) && c->p.scan(msg, sizeof(msg))) back += (uint64_t)c->p.need_clusters(8) * 4096;
-        delete c;
+        unmake(c);
         if (back < (64u << 20)) back = 64u << 20;                 // the smallest card; what the medium cannot take is marked bad on it
     }
     return back > max ? max : back;
@@ -804,21 +811,21 @@ static bool t_parse_gb(const char *t, uint64_t def, uint64_t *out)
 static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, uint64_t want, uint32_t max_mb, char *msg, int mn)
 {
     uint64_t back;
-    FatCard *c = new (std::nothrow) FatCard();
+    FatCard *c = make();
     if (!c || !set_paths(c->p, fs, io, unit, folder)) {
-        delete c;
         snprintf(msg, mn, c ? "Choose a folder on a medium." : "Not enough memory for this folder.");
+        unmake(c);
         return 0;
     }
     Impl &p = c->p;
     if (!backing(fs, folder, &back)) {
-        delete c;
+        unmake(c);
         snprintf(msg, mn, "A card needs a folder on the SD card or a USB stick, not on a network drive.");
         return 0;
     }
     uint32_t ops = 0;
     if (!journal_replay(fs, p.root, p.work, &ops, msg, mn)) {      // the last card on this medium was cut off while it saved: that is finished first
-        delete c;
+        unmake(c);
         return 0;
     }
     if (ops) notice("Card: the last save on %s was cut off and has been completed", p.root + 1, 0);
@@ -834,10 +841,10 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
     }
     p.m = (Meta *)malloc(FC_META_SECTORS * sizeof(Meta));
     if (!p.m) snprintf(msg, mn, "Not enough memory for this folder.");
-    if (!p.m || !p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { delete c; return 0; }
+    if (!p.m || !p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { unmake(c); return 0; }
     if (p.st.mb > max_mb) {
         snprintf(msg, mn, "This folder needs a card of %u MB, this machine takes %u MB.", (unsigned)p.st.mb, (unsigned)max_mb);
-        delete c;
+        unmake(c);
         return 0;
     }
     p.st.replayed = ops;
@@ -864,7 +871,7 @@ static bool t_idle(CoreFile *d)
 static void t_unmount(CoreFile *d)
 {
     if (d == g_card) { g_card = 0; g_want_reset = g_hold = false; }
-    delete static_cast<FatCard *>(d);
+    unmake(static_cast<FatCard *>(d));
 }
 
 static void t_info(CoreFile *d, FolderHdInfo *o)
