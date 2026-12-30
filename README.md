@@ -10,7 +10,7 @@ The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCor
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
 - ZX Spectrum: 48K and 128K, tapes and snapshots.
-- ZX Spectrum Next: runs from the user's SD image.
+- ZX Spectrum Next: runs from the user's SD image, or from a folder (below).
 
 ## New in 0.5.0
 
@@ -19,10 +19,25 @@ Each core is a large core: its own bitstream, its own `.cor`, its own app. State
 - **A web page for the running core**: open the board's address in a browser and enter the PIN of the host's page. The page shows the core's menu, media and settings. The PIN and the access key for scripts are the host's, one for all cores built with this change; host 0.4.0 sets them (F8, tab Network).
 - **One MultiCore folder**: the core finds the library of the network drives in the MultiCore folder of host 0.4.0, no longer only in the flash.
 
+## Next: a folder as the SD card
+
+F1, `SD`, `Mount folder as SD card`: choose a folder on the SD card or a USB stick, `Use this folder`, then the size of the card in GB. The Next starts over and sees the
+folder as its FAT32 card; no `.img` file is needed. For NextZXOS, copy the content of its distribution into the folder (`TBBLUE.FW` is then directly in it).
+
+- **What the Next saves** first goes into a scratch file in the folder `trx64` of the same medium, not into your files. One second after its last write, and at eject,
+  `Reset`, `Restart Core` and a change of the core, the changes go into the folder. Wait for that second before you switch the board off: what the Next wrote after the
+  last save is lost, the folder stays whole. A save that a power cut interrupts is completed when the folder is mounted again.
+- **What the Next deletes** is deleted in the folder. If the Next leaves its card damaged, nothing is deleted and only its good files are taken over.
+- **Files changed from outside** while the folder is mounted keep their name; the version of the Next goes beside them as `name~card1.ext`. The Next sees outside
+  changes after the next mount.
+- **Limits**: 64 MB to 128 GB, 16,384 files and folders, 8,192 new ones per mount. Files of 4 GB and more and names of 127 bytes and more are left out. The free space the
+  Next shows is half of the medium's, because a changed file is there twice while it is saved. A saved file gets the date of the save.
+- **Network drives** are refused: their files can only be fetched whole and up to 6 MB. Copy the folder to the SD card or a stick.
+
 ## ROMs
 
 No Spectrum ROM is in this repository or in a `.cor`. Put the 48K and 128K ROM files into the core's ROM folder; the menu names a missing one. The Next takes its
-ROMs from the SD image.
+ROMs from the SD image or the folder.
 
 ## Get it
 
