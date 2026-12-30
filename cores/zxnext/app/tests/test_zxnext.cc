@@ -262,6 +262,21 @@ static void folder_card()
     r.io.regs[ZXN_CTRL] = 0xEE;
     CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
     CHECK_EQ(r.io.regs[ZXN_CTRL], 0xEE);
+    // the folder's medium does not answer: the Next sees no card any more, the person is told
+    auto word = [&](uint32_t lba, int at) { r.io.post(false, lba); sec_service(&r.c, 16); r.io.ddr_read(ZXN_W_STAGE, sec, 512); return (uint32_t)sec[at] | sec[at + 1] << 8 | sec[at + 2] << 16 | (uint32_t)sec[at + 3] << 24; };
+    const uint32_t part = word(0, 454), rsv = word(part, 14) & 0xFFFF, fsz = word(part, 36), spc = word(part, 13) & 0xFF;
+    fs.gone = true;
+    r.c.notice_pending = false;
+    CHECK_EQ(r.io.regs[ZXN_SD_MOUNT], 1);
+    for (uint32_t k = 0; k < 20 && !fatcard_gone(); k++) {
+        r.io.post(false, part + rsv + 2 * fsz + k * spc);
+        CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    }
+    CHECK(fatcard_gone());
+    CHECK_EQ(r.io.regs[ZXN_SD_MOUNT], 0);
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    CHECK(r.c.notice_pending && strstr(r.c.notice, "does not answer"));
+    fs.gone = false;
     CHECK_EQ(sec_eject(&r.c, 0, msg, sizeof(msg)), 0);
     CHECK_EQ(fs.open_files, 0);
 }

@@ -222,6 +222,9 @@ static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
     if (!fatcard_wants_reset() && sec_service(c, 16)) {      // no sector of the new card for the old system
         o.more = true;
     }
+    if (fatcard_gone()) {
+        c->io->wr(ZXN_SD_MOUNT, 0);                          // the folder's medium does not answer: the Next sees no card, not blocks of zeros; the menu keeps the folder until it is saved
+    }
     sec_idle(c);
     mouse_sink_pace(c);
     ZxnState *st = zxn_state(c);
