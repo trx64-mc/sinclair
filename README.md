@@ -32,12 +32,15 @@ folder as its FAT32 card; no `.img` file is needed. For NextZXOS, copy the conte
   `Reset`, `Restart Core` and a change of the core, the changes go into the folder. Wait for that second before you switch the board off: what the Next wrote after the
   last save is lost, the folder stays whole. A save that a power cut interrupts is completed when a folder on that medium is mounted again.
 - **A save that cannot be finished** (write protected, damaged, no rights on the server): the menu says so and the save is tried again. If a later mount is refused for it, the message names
-  the folder `trx64/card0` of the medium: the new content of the files lies there, as `n` and a number (`o` and a number: a file as it was before). Copy what you need out of it, delete the folder `trx64/card0`, and mount again.
+  the folder `trx64/card0` of the medium. It can hold the only copy of a file: `n` and a number is new content, `o` and a number a file as it was before. If the save cannot be finished at all, copy everything out of it, then delete the folder `trx64/card0` and mount again.
 - **What the Next deletes** is deleted in the folder. If the Next leaves its card damaged, nothing is deleted and only its good files are taken over.
-- **Files changed from outside** while the folder is mounted keep their name; the version of the Next goes beside them as `name~card1.ext`. The Next sees outside
-  changes after the next mount.
+- **Files changed from outside** while the folder is mounted keep their name; the version of the Next goes beside them as `name~card1.ext`, and the menu says so. This also holds
+  while a save waits. The Next sees outside changes after the next mount. If you remove a file of which the Next then changes only a part, that part is saved as `name~card1.ext`, the rest of it is
+  zeros, and the menu says that parts are missing.
+- **One board per shared folder at a time**: the work folder `trx64/card0` is one for the whole network drive, so this also holds for two boards with different folders of the same drive.
 - **Limits**: 64 MB to 128 GB, 8,192 files and folders, 4,096 in one folder, 4,096 new ones per mount. Files of 4 GB and more, names of 127 bytes and more and names FAT cannot hold (with `: * ? " < > |`, or a dot or a space at the end)
-  are left out. Files whose name starts with a dot and hidden files are not shown; a folder that holds one stays when the Next deletes it. The free space the
+  are left out. Files whose name starts with a dot and hidden files are not shown; a folder that holds one stays when the Next deletes it. A changed file is written
+  anew as a whole, also when the Next changes one byte of it: a large file takes its time and needs its own size as free space. The free space the
   Next shows is half of the medium's, because a changed file is there twice while it is saved. A saved file gets the date of the save.
 - **Network drives** (SMB, NFS; F8 tab 5) work the same. A drive that is set to read only, or a folder in which the server allows
   no changes, can be read; what the Next saves is then lost at eject, and the menu says so. Writing is switched on in the host's menu, F8, `Network drives`; the rights are set on the server. While mounted, what
