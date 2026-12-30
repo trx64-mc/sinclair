@@ -21,7 +21,7 @@ Each core is a large core: its own bitstream, its own `.cor`, its own app. State
 
 ## Next: a folder as the SD card
 
-F1, `SD`, `Mount folder as SD card and reset`: choose a folder on the SD card or a USB stick, `Use this folder`, then the size of the card in GB. The Next starts over and sees the
+F1, `SD`, `Mount folder as SD card and reset`: choose a folder on the SD card, a USB stick or a network drive (SMB, NFS), `Use this folder`, then the size of the card in GB. The Next starts over and sees the
 folder as its FAT32 card; no `.img` file is needed. For NextZXOS, copy the content of its distribution into the folder (`TBBLUE.FW` is then directly in it).
 
 - **What the Next saves** first goes into a scratch file in the folder `trx64` of the same medium, not into your files. One second after its last write, and at eject,
@@ -32,7 +32,9 @@ folder as its FAT32 card; no `.img` file is needed. For NextZXOS, copy the conte
   changes after the next mount.
 - **Limits**: 64 MB to 128 GB, 8,192 files and folders, 4,096 in one folder, 4,096 new ones per mount. Files of 4 GB and more and names of 127 bytes and more are left out. The free space the
   Next shows is half of the medium's, because a changed file is there twice while it is saved. A saved file gets the date of the save.
-- **Network drives** are refused: their files can only be fetched whole and up to 6 MB. Copy the folder to the SD card or a stick.
+- **Network drives** (SMB, NFS; F8 tab 5) work the same. A drive that is set to read only can be read, what the Next saves is then lost at eject, and the menu says so. While mounted, what
+  the Next writes lies on the SD card or a USB stick first (`trx64/card0`). If the server does not answer, the card goes out and the menu says so; what was written is saved when the
+  server is back, so do not switch off. FTP folders are refused: there a file can only be fetched whole.
 
 ## ROMs
 
