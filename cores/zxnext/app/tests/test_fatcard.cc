@@ -18,7 +18,7 @@ static void p32(uint8_t *p, uint32_t v) { p16(p, v); p16(p + 2, v >> 16); }
 static Bytes pat(size_t n, uint32_t seed) { Bytes v(n); uint32_t x = seed * 2654435761u + 1; for (size_t i = 0; i < n; i++) { x = x * 1103515245u + 12345; v[i] = (uint8_t)(x >> 16); } return v; }
 
 struct Fat {
-    CoreFile *d; uint32_t part, spc, fat, fsz, data, root, ncl; int errors; uint32_t hint, lowest;            // lowest: no cluster below it is free
+    CoreFile *d; uint32_t part, spc, fat, fsz, data, root, ncl; int errors; uint32_t hint, lowest; bool reuse = false;            // lowest: no cluster below it is free; reuse: a new entry goes into the first hole that deleted ones left
     explicit Fat(CoreFile *f) : d(f), errors(0), hint(2), lowest(2)
     {
         uint8_t b[512];
@@ -149,7 +149,13 @@ struct Fat {
         uint8_t q = 0; for (int k = 0; k < 11; k++) q = (uint8_t)((q >> 1 | q << 7) + e[k]);
         e[11] = isdir ? 0x10 : 0x20; p16(e + 26, first); p16(e + 20, first >> 16); p32(e + 28, size); p16(e + 24, 0x5C21);
         uint32_t nl = (uint32_t)(n.size() + 12) / 13, slot = 0;
-        for (uint8_t t[32];; slot++) { slot_rw(dir, slot, t, false); if (!t[0]) break; }
+        for (uint32_t run = 0;; slot++) {
+            uint8_t t[32];
+            slot_rw(dir, slot, t, false);
+            if (!t[0]) break;
+            run = reuse && t[0] == 0xE5 ? run + 1 : 0;
+            if (run == nl + 1) { slot -= nl; break; }
+        }
         for (uint32_t k = nl; k; k--, slot++) {
             uint8_t l[32]; memset(l, 0, 32); l[0] = (uint8_t)(k | (k == nl ? 0x40 : 0)); l[11] = 0x0F; l[13] = q;
             static const int at[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
@@ -182,10 +188,12 @@ struct Fat {
     void poke(const std::string &p, uint32_t sec, uint8_t v) { uint32_t d2; Ent e; find(p, &d2, &e); std::vector<uint32_t> c = chain(e.first); uint8_t b[512]; memset(b, v, 512); wr(lba(c[sec / spc]) + sec % spc, b); }
 };
 
-// Everything below /nas is a share: a call costs what 4 ms a round trip and 0.9 MB/s make of it, the server can be away, hang or be late once, and a rename replaces what is there (NFS).
+// Everything below /nas is a share: a call costs what 4 ms a round trip and 0.9 MB/s make of it, the server can be away, hang or be late once, and a rename replaces what is there (NFS). It can refuse
+// changes below one folder (deny) and deletions (nodel). On every medium a listing hides what the board's does: names that start with "." and hidden files.
 struct ShareFs : FakeFs {
-    FakeIo *io = 0; bool away = false, hangs = false, locked = false, twins = false; uint32_t back_at = 0; int late = -1, stats = 0;
+    FakeIo *io = 0; bool away = false, hangs = false, locked = false, twins = false; uint32_t back_at = 0; int late = -1, stats = 0; std::string deny, media = "/nas"; bool nodel = false;      // media: where `late` counts
     static bool net(const char *p) { return !strncasecmp(p, "/nas", 4); }
+    bool no(const char *p) const { std::string l = lower(p); return net(p) && (locked || (!deny.empty() && !l.compare(0, deny.size(), deny) && (l.size() == deny.size() || l[deny.size()] == '/'))); }
     bool up(const char *p, uint32_t ms)
     {
         if (!net(p)) return true;
@@ -204,21 +212,24 @@ struct ShareFs : FakeFs {
         bool write(uint64_t off, const void *b, uint32_t n) { return s->up("/nas", n / 900 + 1) && f->write(off, b, n); }
         bool sync() { return s->up("/nas", 12) && f->sync(); }
     };
-    CoreFile *open(const char *p, bool rw) { if (!up(p, 24)) return 0; CoreFile *f = FakeFs::open(p, rw && !(locked && net(p))); return f && net(p) ? new NetFile(this, f) : f; }
+    CoreFile *open(const char *p, bool rw) { if (!up(p, 24)) return 0; CoreFile *f = FakeFs::open(p, rw && !no(p)); return f && net(p) ? new NetFile(this, f) : f; }
     int list(const char *d, FsEntry *o, int max)
     {
         if (!up(d, 45)) return -1;
-        int n = FakeFs::list(d, o, max);
-        if (twins && !strcasecmp(d, "/nas/next") && n >= 0 && n < max) { memset(&o[n], 0, sizeof(o[n])); snprintf(o[n].name, sizeof(o[n].name), "tbblue.FW"); o[n++].size = 5; }
-        return n;
+        std::vector<FsEntry> v; int n, m = 0;
+        for (int cap = max + 32;; cap *= 2) { v.resize(cap); n = FakeFs::list(d, v.data(), cap - 1); if (n < cap - 1) break; }
+        if (n < 0) return n;
+        if (twins && !strcasecmp(d, "/nas/next")) { memset(&v[n], 0, sizeof(v[n])); snprintf(v[n].name, sizeof(v[n].name), "tbblue.FW"); v[n++].size = 5; }
+        for (int i = 0; i < n && m < max; i++) if (v[i].name[0] != '.' && !(v[i].attr & FS_ATTR_HIDDEN)) o[m++] = v[i];
+        return m;
     }
-    bool stat(const char *p, uint64_t *z, bool *d) { if (!up(p, 8)) return false; if (net(p) && stats++ == late) { io->delay_ms(6000); return false; } return FakeFs::stat(p, z, d); }
+    bool stat(const char *p, uint64_t *z, bool *d) { if (!up(p, 8)) return false; if (!strncasecmp(p, media.c_str(), media.size()) && stats++ == late) { io->delay_ms(net(p) ? 6000 : 0); return false; } return FakeFs::stat(p, z, d); }
     bool free_bytes(const char *p, uint64_t *o) { return up(p, 4) && FakeFs::free_bytes(p, o); }
     bool writable(const char *p) { return !(locked && net(p)); }
-    bool mkdir(const char *p) { return up(p, 12) && !(locked && net(p) && !is_dir(p)) && FakeFs::mkdir(p); }
-    bool save(const char *p, const void *b, uint32_t n) { return up(p, 30) && !(locked && net(p)) && FakeFs::save(p, b, n); }
-    bool remove(const char *p) { return up(p, 12) && !(locked && net(p)) && FakeFs::remove(p); }
-    bool rename(const char *a, const char *b) { if (!up(a, 12) || (locked && net(a))) return false; if (net(b) && has(b) && has(a)) { files.erase(lower(b)); names.erase(lower(b)); } return FakeFs::rename(a, b); }
+    bool mkdir(const char *p) { return up(p, 12) && !(no(p) && !is_dir(p)) && FakeFs::mkdir(p); }
+    bool save(const char *p, const void *b, uint32_t n) { return up(p, 30) && !no(p) && FakeFs::save(p, b, n); }
+    bool remove(const char *p) { return up(p, 12) && !no(p) && !(nodel && net(p)) && FakeFs::remove(p); }
+    bool rename(const char *a, const char *b) { if (!up(a, 12) || no(a) || no(b)) return false; if (net(b) && has(b) && has(a)) { files.erase(lower(b)); names.erase(lower(b)); } return FakeFs::rename(a, b); }
 };
 
 struct Rig {
@@ -358,7 +369,7 @@ static void machine_session(Fat &f)
 }
 
 static int idle(Rig &r, uint32_t ms) { int n = 0; for (uint32_t t0 = r.io.t; r.io.t - t0 < ms; n++) { if (!fatcard_table()->idle_slice(r.d)) break; r.io.delay_ms(5); } return n; }
-static bool noticed(const char *w) { bool hit = false; while (const char *t = fatcard_notice()) { printf("S3: %s\n", t); hit = hit || strstr(t, w); } return hit; }
+static bool noticed(const char *w) { bool hit = false; while (const char *t = fatcard_notice()) { printf("told: %s\n", t); hit = hit || strstr(t, w); } return hit; }
 static void machine_session(Fat &f);
 
 static void s3_share()
@@ -410,6 +421,20 @@ static void s3_share()
         printf("S3: late once at each of %d looks for a file: the folder is always the card\n", runs);
         CHECK(runs > 10 && runs < 400);
     }
+    {   // the same when somebody has put a file where the save is about to put its own: theirs stays
+        for (int k = 0; k < 12; k++) {
+            Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next"));
+            Fat f(r.d); f.create("new.bin", pat(5000, 41)); const Bytes &j = r.fs.files["/nas/trx64/card0/journal"];
+            for (int i = 0; i < 999 && (j.size() < 512 || !j[0]); i++) { fatcard_table()->idle_slice(r.d); r.io.t++; }
+            CHECK(j.size() > 512 && j[0]);
+            const bool before = !r.fs.has("/nas/next/new.bin");
+            if (before) r.fs.put("/nas/next/new.bin", pat(99, 98));
+            r.fs.stats = 0; r.fs.late = k;
+            for (int i = 0; i < 9 && fatcard_table()->dirty(r.d); i++) { idle(r, 60000); r.io.delay_ms(FC_RETRY_SLOW_MS + 1); }
+            CHECK(before && r.host("/nas/next/")["new.bin"] == pat(99, 98)); CHECK(r.host("/nas/next/")["new~card1.bin"] == pat(5000, 41));
+        }
+        while (fatcard_notice()) { }
+    }
     {   // cut off at every seventh change: the old folder, the new one, or on the way with only the deletion to come
         int cuts = 0;
         for (int n = 0; n < 400; n += 7, cuts++) {
@@ -444,7 +469,7 @@ static void s3_share()
         CHECK(!r.d->sync());                                                // the eject is refused: the write is still here
         r.fs.away = false; r.io.delay_ms(FC_RETRY_SLOW_MS + 1);
         idle(r, 60000);
-        CHECK(!fatcard_table()->dirty(r.d)); CHECK(r.host("/nas/next/")["late.bin"] == pat(5000, 42)); CHECK(r.host("/nas/next/")["games/big.nex"] == pat(70000, 6));
+        CHECK(!fatcard_table()->dirty(r.d)); CHECK(noticed("is saved on nas. Mount the folder again")); CHECK(r.host("/nas/next/")["late.bin"] == pat(5000, 42)); CHECK(r.host("/nas/next/")["games/big.nex"] == pat(70000, 6));
         r.eject(); CHECK(!fatcard_gone());
         r.fs.away = true; CHECK(!r.mount("/nas/next") && strstr(r.msg, "nas does not answer"));
     }
@@ -506,7 +531,9 @@ static void s5_power_cut()
         // the power goes: the card's object is forgotten, not ejected
         CoreFile *dead = r.d; r.d = 0; (void)dead;
         r.fs.mut_budget = -1; r.fs.gone = false;
-        CHECK(r.mount());
+        const bool again = r.mount();
+        CHECK(again);
+        if (!again) { if (ok) break; continue; }
         Tree now = shown(r.host());
         // what is only deleted goes in a batch of its own, after everything new is in place: between the two the folder is the new one and still has the deleted file
         Tree mid = after; mid["empty.txt"] = Bytes();
@@ -644,11 +671,197 @@ static void s11_clusters_change_hands()
     }
 }
 
+static const char *const WORK = "/usb0/trx64/card0/";
+static int work_left(Rig &r, const std::string &w = WORK)
+{
+    int n = 0;
+    for (auto &x : r.fs.files) if (!x.first.compare(0, w.size(), w) && x.first.find("scratch") == std::string::npos && x.first.find("journal") == std::string::npos) n++;
+    return n;
+}
+static void drain(void) { while (fatcard_notice()) { } }
+
+// A driver that puts a new entry into the hole of a deleted one: the new file comes before the renamed old one in the folder. The same for folders. And a file whose cluster has a new owner.
+static void s13_new_entry_first()
+{
+    Rig r; fill(r.fs); CHECK(r.mount());
+    Fat f(r.d);
+    f.rename("games/a.b.c.sna", "games/a.b.c.BAK"); f.rename("dot", "dot.old");
+    f.reuse = true;
+    f.create("games/a.b.c.sna", pat(4500, 90)); f.mkdir("dot"); f.create("dot/ls", pat(20, 91));
+    std::vector<Fat::Ent> l; { uint32_t dir; Fat::Ent e; CHECK(f.find("games/a.b.c.BAK", &dir, &e)); l = f.list(dir); }
+    int neu = -1, old = -1; for (size_t i = 0; i < l.size(); i++) { if (l[i].name == "a.b.c.sna") neu = (int)i; if (l[i].name == "a.b.c.BAK") old = (int)i; }
+    CHECK(neu >= 0 && neu < old);
+    Tree want = files_of(f.tree());
+    CHECK(r.d->sync()); CHECK(same(want, shown(r.host()), "S13"));
+    CHECK(r.host()["games/a.b.c.bak"] == pat(4097, 5)); CHECK(r.host()["dot.old/ls"] == pat(1, 7));
+    CHECK_EQ(fatcard_stats(r.d)->conflicts, 0); CHECK_EQ(f.errors, 0);
+    // the old clusters of a rewritten file belong to another file now, and the file was changed outside: the outside one stays, also at the next save
+    Rig q; fill(q.fs); CHECK(q.mount());
+    Fat g(q.d); drain();
+    g.del("TBBLUE.FW"); g.del("machines/next/config.ini"); g.create("big.bin", pat(40000, 92)); g.create("machines/next/config.ini", pat(1000, 93));
+    q.fs.put("/usb0/next/machines/next/config.ini", pat(1000, 94));
+    CHECK(q.d->sync());
+    CHECK(q.host()["machines/next/config.ini"] == pat(1000, 94)); CHECK(q.host()["machines/next/config~card1.ini"] == pat(1000, 93)); CHECK(q.host()["big.bin"] == pat(40000, 92));
+    g.rewrite("machines/next/config.ini", pat(1000, 95)); CHECK(q.d->sync());
+    CHECK(q.host()["machines/next/config.ini"] == pat(1000, 94)); CHECK(q.host()["machines/next/config~card1.ini"] == pat(1000, 95));
+    drain();
+}
+
+// The journal at a mount: only one that was never committed or is finished lets the work folder be cleaned.
+static void s14_damaged_journal()
+{
+    const std::string j = std::string(WORK) + "journal";
+    std::map<std::string, Bytes> files; Tree after; int found = 0;
+    for (int n = 0; n < 400 && !found; n++) {                                // the first cut that leaves a committed journal with a file on its way
+        Rig r; fill(r.fs); CHECK(r.mount());
+        Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 40)); f.create("new.bin", pat(5000, 41)); after = files_of(f.tree());
+        r.fs.budget_mode = 1; r.fs.mut_budget = n; r.d->sync(); r.d = 0;
+        Bytes &h = r.fs.files[j];
+        if (h.size() > 512 && !memcmp(h.data(), "TRXCARD1", 8) && g32(&h[24]) == 1) { files = r.fs.files; found = 1; }
+    }
+    CHECK(found);
+    auto run = [&](const char *w, void (*harm)(Bytes &), bool ok) {
+        Rig r; fill(r.fs); r.fs.files = files; harm(r.fs.files[j]);
+        auto was = r.fs.files; bool m = r.mount();
+        CHECK_EQ(m, ok);
+        if (!ok) { CHECK(strstr(r.msg, "usb0/trx64/card0") != 0); CHECK(r.fs.files == was); printf("S14: %s: %s\n", w, r.msg); }
+    };
+    run("magic", [](Bytes &h) { h[0] ^= 1; }, false);
+    run("counts", [](Bytes &h) { h[8] ^= 1; }, false);
+    run("done", [](Bytes &h) { h[24] = 0xEE; }, false);
+    run("list", [](Bytes &h) { h[520] ^= 1; }, false);
+    run("cut off", [](Bytes &h) { h.resize(600); }, false);
+    run("zeros", [](Bytes &h) { memset(h.data(), 0, 512); }, true);
+    run("short", [](Bytes &h) { h.resize(100); }, true);
+    run("finished", [](Bytes &h) { h[24] = h[8]; }, true);
+    Rig r; fill(r.fs); r.fs.files = files; CHECK(r.mount()); CHECK(same(after, shown(r.host()), "S14 finished"));
+    drain();
+}
+
+// A folder with files the board's list does not show cannot be removed: it stays with them, and the save is done.
+static void s15_hidden_files()
+{
+    Rig r; fill(r.fs);
+    r.fs.put("/usb0/next/nothing/.DS_Store", pat(9, 1)); r.fs.put("/usb0/next/dot/secret.txt", pat(9, 2)); r.fs.meta["/usb0/next/dot/secret.txt"].attr = FS_ATTR_HIDDEN;
+    CHECK(r.mount());
+    Fat f(r.d); f.del("nothing"); f.del("dot/ls"); f.del("dot"); f.create("new.bin", pat(100, 3));
+    CHECK(r.d->sync()); CHECK(!fatcard_table()->dirty(r.d));
+    CHECK(r.fs.has("/usb0/next/nothing/.DS_Store") && r.fs.has("/usb0/next/dot/secret.txt")); CHECK(!r.fs.has("/usb0/next/dot/ls")); CHECK(r.fs.has("/usb0/next/new.bin"));
+    f.create("later.bin", pat(100, 4)); CHECK(r.d->sync()); CHECK(r.fs.has("/usb0/next/later.bin"));
+    drain();
+}
+
+// A server that answers "no".
+static void s16_server_refuses()
+{
+    drain();
+    {   // in the chosen folder: read only, told with the path; a file with the name of the test file is not touched
+        Rig r; fill(r.fs, "/nas"); r.fs.deny = "/nas/next"; CHECK(r.mount("/nas/next"));
+        FolderHdInfo in; fatcard_table()->info(r.d, &in); CHECK(!in.host_writable); CHECK(noticed("nas/next cannot be written, the server does not allow changes there"));
+        r.eject(); r.fs.deny = ""; r.fs.put("/nas/next/trx64-write-test0.tmp", pat(5, 1)); Tree was = r.host("/nas/next/"); CHECK(r.mount("/nas/next"));
+        fatcard_table()->info(r.d, &in); CHECK(in.host_writable); CHECK(same(was, r.host("/nas/next/"), "S16 the test file"));
+        r.eject(); r.fs.locked = true; CHECK(r.mount("/nas/next")); CHECK(noticed("F8, Network drives"));
+    }
+    for (int cut = 0; cut < 2; cut++) {   // in a sub-folder: the move waits half way; the moved file can still be read; when the right is there the save is completed, at once or at the next mount
+        Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next"));
+        Fat f(r.d); f.rename("games/a.b.c.sna", "dot/moved.sna"); f.rename("games/big.nex", "games/other.nex"); f.create("games/big.nex", pat(3000, 71));
+        Tree want = files_of(f.tree());
+        r.fs.deny = "/nas/next/dot";
+        idle(r, 3000);
+        CHECK(fatcard_table()->dirty(r.d)); CHECK(noticed("nas/next/dot/moved.sna: the server does not allow changes there. The save waits in nas/trx64/card0")); CHECK(!r.d->sync());
+        CHECK(same(want, files_of(f.tree()), "S16 the card while it waits")); CHECK_EQ(f.errors, 0); CHECK(!fatcard_gone());
+        if (!cut) {
+            r.fs.deny = ""; for (int i = 0; i < 9 && fatcard_table()->dirty(r.d); i++) { idle(r, 20000); r.io.delay_ms(FC_RETRY_SLOW_MS + 1); }
+            CHECK(!fatcard_table()->dirty(r.d)); CHECK(noticed("is saved on nas"));
+        } else {
+            r.d = 0; CHECK(!r.mount("/nas/next")); printf("S16: %s\n", r.msg);
+            CHECK(strstr(r.msg, "nas/next/dot/moved.sna: the server does not allow changes there") && strstr(r.msg, "nas/trx64/card0") && strlen(r.msg) < 160);
+            r.fs.deny = ""; CHECK(r.mount("/nas/next"));
+        }
+        CHECK(same(want, shown(r.host("/nas/next/")), "S16 saved")); drain();
+    }
+    {   // it does not let the old versions go: the new files are in place and the save is done, again and again
+        Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next")); r.fs.nodel = true;
+        Fat f(r.d);
+        for (int i = 0; i < 3; i++) { f.rewrite("machines/next/config.ini", pat(1000 + i, 60 + i)); CHECK(r.d->sync()); CHECK(r.host("/nas/next/")["machines/next/config.ini"] == pat(1000 + i, 60 + i)); }
+        CHECK(work_left(r, "/nas/trx64/card0/") >= 3); CHECK_EQ(fatcard_stats(r.d)->conflicts, 0); CHECK(!noticed("not"));
+        r.eject(); CHECK(r.mount("/nas/next")); CHECK(noticed("cannot be written")); CHECK(!r.fs.has("/nas/next/trx64-write-test0.tmp"));
+        r.eject(); r.fs.nodel = false; CHECK(r.mount("/nas/next")); CHECK_EQ(work_left(r, "/nas/trx64/card0/"), 0);
+    }
+    {   // the old versions it kept do not get in the way of the next card's: their numbers are not used again
+        Rig r; fill(r.fs, "/nas"); r.fs.put("/nas/trx64/card0/o0", pat(7, 7)); r.fs.deny = "/nas/trx64/card0/o0"; CHECK(r.mount("/nas/next"));
+        Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 61)); CHECK(r.d->sync());
+        CHECK(r.host("/nas/next/")["machines/next/config.ini"] == pat(1000, 61)); CHECK(!r.host("/nas/next/").count("machines/next/config~card1.ini"));
+    }
+    drain();
+}
+
+// On a stick: one look for a file that fails skips nothing; a medium that is full at any step and has room again leaves no work file behind, and the person is told that the save waits and that it is done.
+static void s17_local_hiccups()
+{
+    drain();
+    int runs = 0;
+    for (int k = 0; k < 400; k++, runs++) {
+        Rig r; fill(r.fs); r.fs.media = "/usb0"; CHECK(r.mount());
+        Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 40)); f.rename("games/a.b.c.sna", "dot/moved.sna"); f.del("dot/ls"); f.create("new.bin", pat(5000, 41));
+        Tree want = files_of(f.tree());
+        r.fs.stats = 0; r.fs.late = k;
+        for (int i = 0; i < 9 && fatcard_table()->dirty(r.d); i++) { idle(r, 60000); r.io.delay_ms(FC_RETRY_SLOW_MS + 1); }
+        CHECK(!fatcard_table()->dirty(r.d)); CHECK(same(want, shown(r.host()), "S17 late"));
+        if (r.fs.stats <= k) break;
+    }
+    CHECK(runs > 10 && runs < 400); drain();
+    int full = 0, told = 0;
+    for (int n = 0; n < 400; n++, full++) {
+        Rig r; fill(r.fs); CHECK(r.mount()); drain();
+        Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 40)); f.rename("games/a.b.c.sna", "dot/moved.sna"); f.create("new.bin", pat(5000, 41)); f.poke("games/big.nex", 100, 0xAB);
+        Tree want = files_of(f.tree());
+        r.fs.mut_budget = n; idle(r, 3000);
+        bool waits = fatcard_table()->dirty(r.d);
+        if (waits && noticed("does not take what was saved")) told++;
+        r.fs.mut_budget = -1; r.io.delay_ms(FC_RETRY_SLOW_MS + 1); idle(r, 60000);
+        CHECK(!fatcard_table()->dirty(r.d)); CHECK(same(want, shown(r.host()), "S17 full")); CHECK_EQ(work_left(r), 0);
+        if (!waits) break;
+        CHECK(noticed("what waited is saved on usb0"));
+    }
+    CHECK(full > 10 && told == full);
+    printf("S17: %d looks that failed, %d steps at which the stick was full\n", runs, full);
+}
+
+// A sector the medium did not take and that is written again is not lost any more. What is in a folder that cannot be taken over is not taken over either. A file removed outside that the machine moved.
+static void s18_small_things()
+{
+    drain();
+    {
+        Rig r; fill(r.fs); CHECK(r.mount());
+        Fat f(r.d); uint32_t dir; Fat::Ent e; CHECK(f.find("games/big.nex", &dir, &e));
+        uint8_t b[1536]; memset(b, 0x5A, sizeof(b)); const uint64_t at = (uint64_t)f.lba(e.first) * 512; Bytes want = pat(70000, 6);
+        r.fs.mut_budget = 0; for (int i = 0; i < 3; i++) CHECK(!r.d->write(at + i * 512, b, 512));
+        r.fs.mut_budget = -1; CHECK(r.d->write(at + 512, b, 512)); memcpy(&want[512], b, 512);
+        r.d->sync(); CHECK(r.host()["games/big.nex"] == pat(70000, 6));       // two of the three are still missing
+        CHECK(r.d->write(at, b, 512)); CHECK(r.d->write(at + 1024, b, 512)); memcpy(&want[0], b, 512); memcpy(&want[1024], b, 512);
+        drain(); f.del("dot/ls"); CHECK(r.d->sync());
+        CHECK(r.host()["games/big.nex"] == want); CHECK(!r.host().count("dot/ls")); CHECK(!noticed("damaged"));
+    }
+    {
+        Rig r; fill(r.fs); CHECK(r.mount()); Tree was = r.host();
+        Fat f(r.d); f.mkdir("tbblue.fw"); f.mkdir("tbblue.fw/in"); f.create("tbblue.fw/in/x.bin", pat(700, 1)); f.create("good.bin", pat(700, 2));
+        CHECK(r.d->sync()); Tree h = r.host(); CHECK(h["good.bin"] == pat(700, 2)); h.erase("good.bin"); CHECK(same(was, h, "S18 dropped folder")); CHECK(noticed("not taken over"));
+    }
+    {
+        Rig r; fill(r.fs); CHECK(r.mount());
+        Fat f(r.d); f.rename("dot/ls", "dot/ls2"); f.create("new.bin", pat(700, 2)); r.fs.files.erase("/usb0/next/dot/ls"); r.fs.dirs.insert("/usb0/next/dot");
+        CHECK(r.d->sync()); CHECK(r.host()["new.bin"] == pat(700, 2)); CHECK(!r.host().count("dot/ls2"));
+    }
+    drain();
+}
+
 // Arguments: the numbers of the scenarios to run (a negative control runs the one that has to see it); none: all.
 int main(int argc, char **argv)
 {
     static const struct { int no; void (*fn)(); } all[] = { { 1, s1_mount_and_read }, { 2, s2_limits }, { 3, s3_share }, { 4, s4_write_back }, { 5, s5_power_cut }, { 6, s6_outside }, { 7, s7_medium_full },
-        { 8, s8_damaged_card }, { 9, s9_idle_slices }, { 10, s10_read_during_apply }, { 11, s11_clusters_change_hands }, { 12, s12_size_and_memory } };
+        { 8, s8_damaged_card }, { 9, s9_idle_slices }, { 10, s10_read_during_apply }, { 11, s11_clusters_change_hands }, { 12, s12_size_and_memory },
+        { 13, s13_new_entry_first }, { 14, s14_damaged_journal }, { 15, s15_hidden_files }, { 16, s16_server_refuses }, { 17, s17_local_hiccups }, { 18, s18_small_things } };
     for (auto &a : all) {
         bool on = argc < 2;
         for (int k = 1; k < argc; k++) on = on || atoi(argv[k]) == a.no;

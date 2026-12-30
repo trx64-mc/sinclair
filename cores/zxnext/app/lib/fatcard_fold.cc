@@ -17,7 +17,7 @@ static const char J_MAGIC[9] = "TRXCARD1";
 
 struct New {                                   // an object as the card shows it now (the index of Host; new objects behind them)
     uint32_t parent, cname, hname, first, size, date, sig, dirty, to;           // to: its place in the index after the run
-    uint8_t fl; bool dir, patch;
+    uint8_t fl; bool dir, patch, none;                                          // none: it is to be moved and was removed from outside
 };
 struct Fold {
     int st; uint32_t gen, writes0, t0;
@@ -57,26 +57,39 @@ static void work_name(const Impl &p, char *o, int n, char kind, uint32_t k) { sn
 uint32_t work_clean(CoreFs *fs, const char *work, const char *keep)
 {
     uint32_t free_no = 0;
-    enum { N = 64 };
-    FsEntryShort *e = (FsEntryShort *)malloc(N * sizeof(*e));
-    bool any = e != 0;
-    while (any) {
-        any = false;
-        int n = fs->list_short(work, e, N);
-        for (int i = 0; i < n; i++) {
-            char p[200];
-            if (e[i].dir) {                                             // a folder in here is somebody's data that could not go back to its place: it stays
-                uint32_t v = (uint32_t)strtoul(e[i].name + 1, 0, 10);
-                if (v >= free_no) free_no = v + 1;
-                continue;
-            }
-            if ((keep && !strcasecmp(e[i].name, keep))) continue;
-            snprintf(p, sizeof(p), "%s/%s", work, e[i].name);
-            if (fs->remove(p)) any = n == N;
-        }
+    int n;
+    FsEntryShort *e = 0;
+    for (int cap = 256;; cap *= 4) {
+        FsEntryShort *q = (FsEntryShort *)realloc(e, (size_t)cap * sizeof(*e));
+        if (!q) { free(e); return NONE; }
+        e = q;
+        n = fs->list_short(work, e, cap);
+        if (n < cap) break;
+    }
+    for (int i = 0; i < n; i++) {
+        char p[200];
+        snprintf(p, sizeof(p), "%s/%s", work, e[i].name);
+        // a folder in here is somebody's data that could not go back to its place: it stays; so does a file the server does not let go
+        if (!e[i].dir && !(keep && !strcasecmp(e[i].name, keep)) && fs->remove(p)) continue;
+        uint32_t v = (uint32_t)strtoul(e[i].name + 1, 0, 10);
+        if (v >= free_no) free_no = v + 1;
     }
     free(e);
-    return free_no;
+    return n < 0 ? (uint32_t)NONE : free_no;
+}
+
+// The new content that dropped runs have written goes; what cannot be removed now is tried again before the next run, which uses the same numbers.
+static void drop_work(Impl &p)
+{
+    bool all = true;
+    for (uint32_t k = 0; k < 2 * p.jn; k++) {
+        char t[140];
+        uint64_t sz;
+        bool d;
+        snprintf(t, sizeof(t), "%s/%c%u", p.work, k & 1 ? 'p' : 'n', (unsigned)(p.wbase + k / 2));
+        if (p.fs->stat(t, &sz, &d) && !p.fs->remove(t)) all = false;
+    }
+    if (all) p.jn = 0;
 }
 
 void fold_free(Impl &p)
@@ -103,14 +116,8 @@ static bool drop(Impl &p, bool failed, const char *why)
     if (f) {
         p.ptop = f->top;
         if (f->out) { p.fs->close(f->out); f->out = 0; }
-        for (uint32_t k = 0; f->st == S_MAT && k <= f->i && k < f->nsel; k++) {      // after a try to commit they stay: the journal may name them
-            char t[140];
-            uint64_t sz;
-            bool d;
-            work_name(p, t, sizeof(t), f->n[f->sel[k]].patch ? 'p' : 'n', k);
-            if (p.fs->stat(t, &sz, &d)) p.fs->remove(t);
-        }
-        p.wbase += f->nsel;
+        if ((f->st == S_MAT || f->st == S_COMMIT) && p.jn < f->nsel) p.jn = f->nsel;
+        if (!p.jbad) drop_work(p);                                       // else the journal may name them: they go when it is gone
     }
     fold_free(p);
     p.wrote = true;
@@ -147,7 +154,7 @@ static bool chain(Impl &p, uint32_t first, uint32_t want, uint32_t bytes, uint32
 {
     uint32_t c = first, n = 0, s = SIG0;
     bool ok = true;
-    uint32_t left = bytes ? (bytes + SEC - 1) / SEC : 0xFFFFFFFFu;        // sectors that count
+    uint32_t left = bytes ? (bytes - 1) / SEC + 1 : 0xFFFFFFFFu;        // sectors that count
     while (!want || n < want) {
         if (c < 2 || c >= p.limit || n > p.ncl) return false;
         uint32_t e = c, len = 1, nx = 0;
@@ -206,7 +213,12 @@ static uint32_t match(Impl &p, uint32_t dir, const char *name, uint32_t first, b
     for (int pass = 0; pass < 2; pass++) {
         uint32_t a = pass ? p.nb : (dir < p.nb ? p.b[dir].child : 0), z = pass ? p.nh : (dir < p.nb ? a + p.b[dir].nchild : 0);
         for (uint32_t i = a; i < z; i++) {
-            if (p.h[i].parent == dir && alive(p, i) && !!(p.h[i].fl & H_DIR) == isdir && !(f->n[i].fl & N_SEEN) && same_name(p.str(p.h[i].cname), name)) return i;
+            if (p.h[i].parent == dir && alive(p, i) && !!(p.h[i].fl & H_DIR) == isdir && !(f->n[i].fl & N_SEEN) && same_name(p.str(p.h[i].cname), name)) {
+                const uint32_t c = p.h[i].first;
+                bool ok = true;
+                if (c && c != first && (p.fat(c, &ok) || !ok)) continue;    // its clusters are still in use: it was renamed and its new entry comes later, or they have a new owner
+                return i;
+            }
         }
     }
     return NONE;
@@ -221,8 +233,8 @@ static bool take(Impl &p, uint32_t dir, const uint8_t *e, const char *name)
     uint32_t want = (uint32_t)(((uint64_t)size + p.cl_bytes() - 1) / p.cl_bytes());
     bool good = true;
     if (isdir ? first < 2 : (size && first < 2)) good = false;
-    if (!isdir && !size) first = 0;                                     // clusters set aside for a file that has no length yet are not its content
     uint32_t i = match(p, dir, name, first, isdir);
+    if (!isdir && !size) first = 0;                                     // clusters set aside for a file that has no length yet are not its content
     if (i != NONE && (f->n[i].fl & N_SEEN)) { f->unclear = true; return true; }       // two entries for one object: in the middle of a rename
     if (!isdir && good && size) good = chain(p, first, want, size, i == NONE || p.h[i].cgen < p.done_gen ? p.done_gen : p.h[i].cgen, &sig, &dirty, &cnt);
     bool fresh = i == NONE;
@@ -371,36 +383,49 @@ static bool plan(Impl &p)
         for (uint32_t i = 1; i < p.nh; i++) f->n[i].fl &= (uint8_t)~N_DEL;
         dels = 0;
     }
-    for (uint32_t k = 0; k < f->nchg && f->nsel < batch; k++) if (!(f->n[f->chg[k]].fl & N_BAD)) select(f, f->chg[k]);
-    if (!f->nsel) {
-        for (uint32_t i = p.nh; i-- > 1 && dels && f->nsel < batch; ) {        // children are behind their folders in the index, but for moved ones
-            if (!(f->n[i].fl & N_DEL)) continue;
-            bool child = false;
-            for (uint32_t j = 1; (p.h[i].fl & H_DIR) && j < p.nh && !child; j++) child = p.h[j].parent == i && !(p.h[j].fl & H_GONE) && !(f->n[j].fl & N_SEL);
-            if (!child) select(f, i);
+    for (;;) {
+        for (uint32_t k = 0; k < f->nchg && f->nsel < batch; k++) if (!(f->n[f->chg[k]].fl & N_BAD)) select(f, f->chg[k]);
+        if (!f->nsel) {
+            for (uint32_t i = p.nh; i-- > 1 && dels && f->nsel < batch; ) {        // children are behind their folders in the index, but for moved ones
+                if (!(f->n[i].fl & N_DEL)) continue;
+                bool child = false;
+                for (uint32_t j = 1; (p.h[i].fl & H_DIR) && j < p.nh && !child; j++) child = p.h[j].parent == i && !(p.h[j].fl & H_GONE) && !(f->n[j].fl & N_SEL);
+                if (!child) select(f, i);
+            }
         }
-    }
-    // a name that is taken by an object which moves or goes: that one goes with this batch; a parent goes before its child
-    bool fits = true;
-    for (uint32_t k = 0; k < f->nsel && fits; k++) {
-        uint32_t i = f->sel[k];
-        if (f->n[i].fl & N_DEL) {
-            for (uint32_t j = 1; (p.h[i].fl & H_DIR) && j < p.nh && fits; j++) if (p.h[j].parent == i && alive(p, j) && changed(f, j)) fits = select(f, j);
-            continue;
+        // a name that is taken by an object which moves or goes: that one goes with this batch; a parent goes before its child
+        bool fits = true;
+        for (uint32_t k = 0; k < f->nsel && fits; k++) {
+            uint32_t i = f->sel[k];
+            if (f->n[i].fl & N_DEL) {
+                for (uint32_t j = 1; (p.h[i].fl & H_DIR) && j < p.nh && fits; j++) if (p.h[j].parent == i && alive(p, j) && changed(f, j)) fits = select(f, j);
+                continue;
+            }
+            uint32_t d = f->n[i].parent;
+            if (d && changed(f, d)) fits = select(f, d);
+            for (uint32_t j = 1; j < p.nh && fits && d < p.nh; j++) {
+                if (j == i || p.h[j].parent != d || !alive(p, j) || !same_name(p.str(p.h[j].cname), p.str(f->n[i].cname))) continue;
+                if (changed(f, j)) fits = select(f, j);
+                else if (!(f->n[i].fl & N_BAD)) { f->n[i].fl |= N_BAD; f->unclear = true; f->bad++; }      // the name is still in use: not in this run
+            }
         }
-        uint32_t d = f->n[i].parent;
-        if (d && changed(f, d)) fits = select(f, d);
-        for (uint32_t j = 1; j < p.nh && fits && d < p.nh; j++) {
-            if (j == i || p.h[j].parent != d || !alive(p, j) || !same_name(p.str(p.h[j].cname), p.str(f->n[i].cname))) continue;
-            if (changed(f, j)) fits = select(f, j);
-            else f->n[i].fl |= N_BAD;                                        // the name is still in use: not in this run
+        if (!fits) return drop(p, true, "too many objects change places at once"), false;
+        for (bool again = true; again; ) {                                       // what is in a folder that is dropped has no place to go to
+            again = false;
+            for (uint32_t k = 0; k < f->nsel; k++) {
+                New &n = f->n[f->sel[k]];
+                const uint32_t d = n.parent;
+                if ((n.fl & (N_BAD | N_DEL)) || !d || !((f->n[d].fl & N_BAD) || (d >= p.nh && !(f->n[d].fl & N_SEL)))) continue;
+                n.fl |= N_BAD; f->unclear = true; f->bad++;
+                again = true;
+            }
         }
-    }
-    if (!fits) return drop(p, true, "too many objects change places at once"), false;
-    uint32_t w = 0;
-    for (uint32_t k = 0; k < f->nsel; k++) if (f->n[f->sel[k]].fl & N_BAD) f->n[f->sel[k]].fl &= (uint8_t)~N_SEL; else f->sel[w++] = f->sel[k];
-    f->nsel = w;
-    return true;
+        uint32_t w = 0;
+        const uint32_t had = f->nsel;
+        for (uint32_t k = 0; k < f->nsel; k++) if (f->n[f->sel[k]].fl & N_BAD) f->n[f->sel[k]].fl &= (uint8_t)~N_SEL; else f->sel[w++] = f->sel[k];
+        f->nsel = w;
+        if (w || !had) return true;
+    }                                                                        // all of this batch were dropped: the next ones
 }
 
 // ---- CHECK -------------------------------------------------------------------------------------------------------------------
@@ -423,13 +448,24 @@ static bool beside(char *name, int n, uint32_t k)                       // "game
     return snprintf(name, n, "%s", t) < n;
 }
 
-// The selected object k against the folder as it is now.
-static bool check(Impl &p, uint32_t i)
+static int listed(CoreFs *fs, const char *path);
+
+// The selected object against the folder as it is now. First round: what was changed outside. Second round, when it is known which objects leave their names: the names of the others.
+static bool check(Impl &p, uint32_t i, bool names)
 {
     Fold *f = p.f;
     New &n = f->n[i];
     char dir[FS_PATH_MAX], name[NAME_BUF], full[FS_PATH_MAX];
-    if (i < p.nh && ((n.fl & (N_CONTENT | N_DEL)))) {
+    if (!names && i < p.nh && (n.fl & (N_MOVED | N_CONTENT | N_DEL)) == N_MOVED) {
+        uint64_t sz;
+        bool dr;
+        if (!p.path(i, full, sizeof(full))) return false;
+        if (p.fs->stat(full, &sz, &dr)) return true;
+        if (listed(p.fs, full) || !p.fs->free_bytes(p.root, &sz)) return false;
+        n.none = true;                                                  // removed from outside: there is nothing to move, a folder is made anew
+        return true;
+    }
+    if (!names && i < p.nh && ((n.fl & (N_CONTENT | N_DEL)))) {
         const Host &h = p.h[i];
         bool same = true, foreign = false;
         if (!p.path(h.parent, dir, sizeof(dir)) || !p.path(i, full, sizeof(full))) return false;
@@ -467,12 +503,13 @@ static bool check(Impl &p, uint32_t i)
             if (!same && !isdir && !p.fs->stat(full, &sz, &dr)) { n.fl |= N_CONFLICT; return true; }           // gone already
             if (!same || foreign || (h.fl & H_RO)) {
                 n.fl |= N_CONFLICT;
-                notice(h.fl & H_RO ? "Card: %s is read only and stays in the folder" : "Card: %s was changed outside and stays in the folder", p.str(h.hname), 0);
+                notice(h.fl & H_RO ? "Card: %s is read only and stays in the folder" : "Card: %s was changed outside and stays in the folder", p.str(h.hname), 0u);
             }
             return true;
         }
         if (!same || (h.fl & H_RO)) { n.fl |= N_CONFLICT; n.patch = false; }
     }
+    if (!names || (n.fl & N_DEL)) return true;
     if (!(n.fl & (N_NEW | N_MOVED | N_CONFLICT))) { n.hname = p.h[i].hname; return true; }
     host_name(p.str(n.cname), name, sizeof(name));
     uint32_t par = n.parent;
@@ -497,7 +534,7 @@ static bool check(Impl &p, uint32_t i)
         }
         if (strcmp(name, base)) {
             p.st.conflicts++;
-            notice(clash ? "Card: a file was changed outside; the machine's version is %s" : "Card: the name was taken in the folder; the machine's object is %s", name, 0);
+            notice(clash ? "Card: a file was changed outside; the machine's version is %s" : "Card: the name was taken in the folder; the machine's object is %s", name, 0u);
         }
     }
     n.hname = !strcmp(name, p.str(n.cname)) ? n.cname : p.pool_add(name);
@@ -645,7 +682,7 @@ static bool commit(Impl &p)
     sort_sel(p, false, true);
     for (uint32_t x = 0; x < f->nsel && ok; x++) {                         // away: the deepest first, so every old path still holds
         uint32_t k = f->q[x], i = f->sel[k], fl = f->n[i].fl;
-        if (i >= p.nh || (fl & N_CONFLICT) || !((fl & (N_DEL | N_MOVED)) || ((fl & N_CONTENT) && !f->n[i].patch))) continue;
+        if (i >= p.nh || (fl & N_CONFLICT) || f->n[i].none || !((fl & (N_DEL | N_MOVED)) || ((fl & N_CONTENT) && !f->n[i].patch))) continue;
         if ((fl & N_DEL) && !goes_away(p, i)) continue;
         work_name(p, b, sizeof(b), 'o', k);
         ok = p.path(i, a, sizeof(a)) && op(p, J_AWAY, a, b);
@@ -656,9 +693,9 @@ static bool commit(Impl &p)
         if (fl & N_DEL) continue;
         ok = new_path(p, i, b, sizeof(b));
         if (!ok) break;
-        if ((fl & N_NEW) && f->n[i].dir) { ok = op(p, J_MKDIR, b, 0); continue; }
+        if (((fl & N_NEW) || f->n[i].none) && f->n[i].dir) { ok = op(p, J_MKDIR, b, 0); continue; }
         bool body = (fl & (N_NEW | N_CONTENT)) && !f->n[i].patch;
-        if (!body && !(fl & N_MOVED)) continue;
+        if (!body && (!(fl & N_MOVED) || f->n[i].none)) continue;
         work_name(p, a, sizeof(a), body ? 'n' : 'o', k);
         ok = op(p, J_PLACE, a, b);
     }
@@ -693,12 +730,20 @@ static bool commit(Impl &p)
 
 // Is there an object at `path`: 1 yes, 0 no, -1 it cannot be told. On a share a stat that fails may be a server that was late: only a listing without the name says no. Taking "late" for "not there"
 // would skip a step of the journal, or rename over a file (an NFS rename replaces without a word).
-static int here(CoreFs *fs, const char *path, bool *dir)
+int here(CoreFs *fs, const char *path, bool *dir)
 {
     uint64_t sz;
     bool d;
     if (fs->stat(path, &sz, &d)) { if (dir) *dir = d; return 1; }
     if (local_root(path)) return 0;
+    return listed(fs, path);
+}
+
+// For a path whose stat failed: 0 its folder was read and it is not in it, -1 it is there or it cannot be told.
+static int listed(CoreFs *fs, const char *path)
+{
+    uint64_t sz;
+    bool d;
     char up[FS_PATH_MAX + 64];
     const char *s = strrchr(path, '/');
     if (!s || s == path || (size_t)(s - path) >= sizeof(up)) return -1;
@@ -713,8 +758,9 @@ static int here(CoreFs *fs, const char *path, bool *dir)
         if (n < cap) break;
     }
     int r = n < 0 ? (here(fs, up, 0) == 0 ? 0 : -1) : 0;
-    for (int k = 0; k < n && !r; k++) if (!e[k].cut && same_name(e[k].name, s + 1)) r = -1;
+    for (int k = 0; k < n && !r; k++) if (e[k].cut ? !strncasecmp(e[k].name, s + 1, sizeof(e[k].name) - 1) : same_name(e[k].name, s + 1)) r = -1;
     free(e);
+    if (!r && n >= 0 && (fs->why()[0] || fs->stat(path, &sz, &d))) r = -1;      // a list that ends early; a name the list does not show (".x", hidden), and the server answers now
     return r;
 }
 
@@ -733,10 +779,9 @@ static bool remove_dir(CoreFs *fs, const char *path)                       // wi
     return fs->remove(path);
 }
 
-// One operation; every one can be done again when it was cut off before it was noted as done.
-static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
+// One operation; every one can be done again when it was cut off before it was noted as done. `asked`: the medium was asked for the change itself.
+static bool apply_at(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf, char (&a)[FS_PATH_MAX + 64], char (&b)[FS_PATH_MAX + 64], bool *asked)
 {
-    char a[FS_PATH_MAX + 64], b[FS_PATH_MAX + 64];
     uint32_t la = rd16(o + 1), lb = rd16(o + 3), rl = (uint32_t)strlen(root);
     bool dir = false;
     if (rl + la >= sizeof(a) || rl + lb >= sizeof(b)) return false;
@@ -746,10 +791,13 @@ static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
     if (ha < 0 || hb < 0) return false;                                    // tried again later
     const bool there = ha > 0;
     switch (o[0]) {
-    case J_MKDIR: return fs->mkdir(a);
-    case J_AWAY: return !there || hb || fs->rename(a, b);
+    case J_MKDIR: *asked = true; return fs->mkdir(a);
+    case J_AWAY:
+        if (!there || hb) return hb != 0;                                  // done already; neither file: a look that failed, or somebody took it. Going on could cost the only copy
+        *asked = true;
+        return fs->rename(a, b);
     case J_PLACE: {
-        if (!there) return true;
+        if (!there) return hb != 0;
         int taken = hb;
         for (uint32_t k = 1; k < 100 && taken > 0; k++) {      // somebody put a file there since the check: it stays
             char *s = strrchr(b, '/') + 1;
@@ -757,12 +805,14 @@ static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
             if (!beside(s, (int)(sizeof(b) - (size_t)(s - b)), k)) return false;
             taken = here(fs, b, 0);
         }
+        *asked = !taken;
         return !taken && fs->rename(a, b);
     }
     case J_PATCH: {
-        if (!there || !hb) return true;
+        if (!there || !hb) return false;
         CoreFile *in = fs->open(a, false), *out = fs->open(b, true);
         bool ok = in && out && out->writable();
+        *asked = in && !ok;
         for (uint64_t at = 0; ok && at < in->size(); ) {
             uint32_t len = 0, off = 0;
             ok = in->read(at, buf, 8);
@@ -777,8 +827,21 @@ static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
         return ok;
     }
     case J_DEL:
-        return !there || (dir ? remove_dir(fs, a) : fs->remove(a));
+        // what cannot be removed though the medium answers stays: an old version the server does not let go (the new one is in place), a folder with files the board does not list (".DS_Store", hidden ones).
+        // A medium that has gone or is write protected shows at the next write, which notes the step as done
+        return !there || (dir ? remove_dir(fs, a) : fs->remove(a)) || here(fs, a, 0) >= 0;
     }
+    return false;
+}
+
+char g_refused[FS_PATH_MAX + 64];
+static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
+{
+    char a[FS_PATH_MAX + 64], b[FS_PATH_MAX + 64];
+    bool asked = false;
+    g_refused[0] = 0;
+    if (apply_at(fs, root, o, buf, a, b, &asked)) return true;
+    if (asked && !local_root(root) && here(fs, a, 0) >= 0) snprintf(g_refused, sizeof(g_refused), "%s", (o[0] == J_PLACE || o[0] == J_PATCH ? b : a) + 1);
     return false;
 }
 
@@ -799,17 +862,26 @@ bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *co
     uint8_t h[SEC];
     *count = 0;
     snprintf(j, sizeof(j), "%s/journal", work);
-    static const char *const cannot = "An earlier save on this medium is not complete and cannot be finished: is it write protected or full?";
+    static const char *const cannot = "An earlier save on %s cannot be finished: is it write protected or full? The new content is in %s";
     CoreFile *f = fs->open(j, false);
-    if (!f && !here(fs, j, 0)) return true;
-    if (!f) { snprintf(msg, mn, "%s", cannot); return false; }             // it is there: what it names must not be cleaned away
-    bool ok = f->size() >= SEC && f->read(0, h, SEC) && !memcmp(h, J_MAGIC, 8) && rd32(h + 20) == crc(0, h, 20);
+    if (!f && !listed(fs, j)) return true;
+    if (!f) { snprintf(msg, mn, cannot, root + 1, work + 1); return false; }             // it is there: what it names must not be cleaned away
+    const bool full = f->size() >= SEC, read = full && f->read(0, h, SEC);
+    bool zero = true;
+    for (int i = 0; read && i < SEC; i++) zero = zero && !h[i];
+    bool ok = read && !memcmp(h, J_MAGIC, 8) && rd32(h + 20) == crc(0, h, 20);
     uint32_t n = ok ? rd32(h + 8) : 0, len = ok ? rd32(h + 12) : 0, done = ok ? rd32(h + 24) : 0;
-    const bool open_ops = ok && done < n && f->size() >= SEC + (uint64_t)len;
+    const bool nothing = !full || (read && zero) || (ok && done == n);     // never committed, or carried out; all else may name the only copy of a file
+    const bool open_ops = !nothing && ok && done < n && f->size() >= SEC + (uint64_t)len;
     uint8_t *ops = open_ops ? (uint8_t *)malloc(len + FC_CHUNK) : 0;
     ok = ops && f->read(SEC, ops, len) && crc(0, ops, len) == rd32(h + 16);
     fs->close(f);
     if (open_ops && !ops) { snprintf(msg, mn, "Not enough memory for this folder."); return false; }
+    if (!nothing && !ok) {
+        free(ops);
+        snprintf(msg, mn, "An earlier save on %s is not complete and its list is damaged. Copy the new content out of %s, then delete that folder", root + 1, work + 1);
+        return false;
+    }
     if (!ops) return true;                                                 // never committed, or carried out: nothing to do
     uint32_t at = 0;
     for (uint32_t i = 0; ok && i < n && at + 5 <= len; i++) {
@@ -820,7 +892,13 @@ bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *co
         at += 5 + rd16(ops + at + 1) + rd16(ops + at + 3);
     }
     free(ops);
-    if (!ok) snprintf(msg, mn, "%s", cannot);
+    if (!ok && g_refused[0]) {
+        char at[48];
+        fs_short_name(at, sizeof(at), g_refused);
+        snprintf(msg, mn, "An earlier save waits at %s: the server does not allow changes there. The new content is in %s", at, work + 1);
+    } else if (!ok) {
+        snprintf(msg, mn, cannot, root + 1, work + 1);
+    }
     return ok;
 }
 
@@ -891,6 +969,7 @@ static void finish(Impl &p)
     }
     p.st.runs_done++;
     p.wbase += f->nsel;
+    p.jn = 0;
 }
 
 // The dates the medium gave the files of this batch, for the next look for changes from outside. One folder a call; false when all are known.
@@ -936,6 +1015,7 @@ bool fold_step(Impl &p, bool now)
             if (here(p.fs, j, 0) && !p.fs->remove(j)) return drop(p, true, "the medium does not take changes");
             p.jbad = false;
         }
+        drop_work(p);
         if (!begin(p)) return drop(p, true, "not enough memory");
         return true;
     }
@@ -964,20 +1044,21 @@ bool fold_step(Impl &p, bool now)
             fold_free(p);
             p.wrote = false;
             p.batches = 0;
-            p.told_wait = false;
+            if (p.told_wait) notice(p.gone ? "Card: what waited is saved on %s. Mount the folder again" : "Card: what waited is saved on %s", p.root + 1, 0u);
+            p.told_wait = 0;
             return false;
         }
         while (p.hcap < p.nh + f->nsel) {                                           // finish() must not need memory
             uint32_t nc = p.nb + FC_CREATED_MAX;
             Host *q = nc >= p.nh + f->nsel ? (Host *)realloc(p.h, nc * sizeof(Host)) : 0;
-            if (!q) { notice("Card: %s: more than %u new files since the mount: the later ones cannot be saved", p.dir, FC_CREATED_MAX); return drop(p, true, "the index is full"); }
+            if (!q) { if (!p.told_wait) notice("Card: %s: more than %u new files since the mount: the later ones cannot be saved", p.dir, (uint32_t)FC_CREATED_MAX); p.told_wait = 1; return drop(p, true, "the index is full"); }
             p.h = q; p.hcap = nc;
         }
         free(f->claim); f->claim = 0;                                               // room for the folders' lists
         f->st = S_CHECK;
         return true;
     case S_CHECK:
-        if (f->i < f->nsel) return check(p, f->sel[f->i++]) || drop(p, true, "the folder cannot be read");
+        if (f->i < 2 * f->nsel) { const uint32_t k = f->i++; return check(p, f->sel[k % f->nsel], k >= f->nsel) || drop(p, true, "the folder cannot be read"); }
         f->st = S_MAT; f->i = 0;
         return true;
     case S_MAT: {
@@ -1021,8 +1102,29 @@ int fold_all(Impl &p)
     return 0;
 }
 
-void fold_settle(Impl &p)
+bool fold_applying(const Impl &p) { return p.f && p.f->st == S_APPLY; }
+
+void fold_where(const Impl &p, char *path, int n)
 {
+    const Fold *f = p.f;
+    if (!fold_applying(p)) return;
+    const size_t rl = strlen(p.root);
+    const uint8_t *o = (const uint8_t *)f->ops;
+    for (uint32_t k = 0; k < f->done; k++) {
+        const uint32_t la = rd16(o + 1), lb = rd16(o + 3);
+        const char *in = path + rl;
+        if ((o[0] == J_AWAY || o[0] == J_PLACE) && !strncmp(in, (const char *)o + 5, la) && (!in[la] || in[la] == '/')) {
+            char t[FS_PATH_MAX];
+            snprintf(t, sizeof(t), "%s%.*s%s", p.root, (int)lb, (const char *)o + 5 + la, in + la);
+            snprintf(path, n, "%s", t);
+        }
+        o += 5 + la + lb;
+    }
+}
+
+void fold_settle(Impl &p, bool now)
+{
+    if (!now && p.retry_at && (int32_t)(p.io->now_ms() - p.retry_at) < 0) return;
     while (p.f && p.f->st >= S_APPLY) {
         uint32_t bad = p.st.failed;
         fold_step(p, true);

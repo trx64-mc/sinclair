@@ -39,7 +39,8 @@ struct Impl {
     CoreIo *io;
     int unit;
     char dir[260], root[64], work[96], swork[96];               // the folder, "/usb0", "/usb0/trx64/card0", the scratch file's folder (the same one, but for a share)
-    bool host_rw, base_is_root, remote, gone, told_wait, told_bad;
+    bool host_rw, base_is_root, remote, gone, told_bad;
+    uint8_t told_wait;                                          // the person knows that a save waits: 1, 2 also at which path a server refuses it
     FcStats st;
     char report[400];
     // the index
@@ -55,6 +56,7 @@ struct Impl {
     uint32_t gen, done_gen;                                     // gen: counts the writes' epochs (one per fold-back), a sector with gen > done_gen is not folded back
     bool wrote; uint32_t last_write, retry_at, writes;
     char sname[16]; uint32_t wbase, told, batches; bool jbad;   // the scratch file's name; the next number of a work file; a journal that may or may not have been committed
+    uint32_t jn;                                                // work files of dropped runs that are still there: numbers wbase to wbase + jn - 1
     Hnd hnd[FC_HANDLES]; uint32_t use;
     uint8_t ra[FC_RA_BYTES]; uint32_t ra_h; uint32_t ra_off, ra_len, ra_next, ra_nh;
     Fold *f;
@@ -79,6 +81,8 @@ struct Impl {
     bool put(uint32_t lba, const uint8_t *buf, uint32_t gen_);
     bool put_scratch(uint32_t lba, const uint8_t *buf, uint32_t gen_);
     void lose(uint32_t lba);
+    void found(uint32_t lba);                                   // written again, and taken this time
+    bool is_meta(uint32_t lba) const;                           // boot sectors, FAT, a folder of the mount
     bool is_lost(uint32_t lba, uint32_t n) const;
     bool is_dirty(uint32_t lba, uint32_t n, uint32_t after, uint32_t *count) const;      // written in a generation later than `after`
     bool overlaid(uint32_t lba) const;                          // in the heap or the scratch file
@@ -94,16 +98,21 @@ struct Impl {
 bool root_is(const char *path, const char *name);               // the medium of the path, any case
 bool local_root(const char *path);                              // on the SD card or a USB stick: no network drive can have these names (T352, ndcfg_name_ok)
 
+extern char g_refused[];                                        // the path at which a server that answers refused the last step of a journal; empty: it was something else
 extern void *g_reserve;                                         // FC_SAVE_BYTES while a card is mounted and nothing is folded back
 
 // fatcard_fold.cc
 bool fold_step(Impl &p, bool now);                              // one step; true while there is more to do now
 int fold_all(Impl &p);                                          // to the end: 0 done, else it failed and stays pending
-void fold_settle(Impl &p);                                      // a journal that is being carried out is finished (a file has to be read)
+void fold_settle(Impl &p, bool now);                            // a journal that is being carried out is finished (a file has to be read); now: also before the next try is due
+void fold_where(const Impl &p, char *path, int n);              // the path of a file while a journal waits in the middle: the renames that are done are followed
+bool fold_applying(const Impl &p);
+int here(CoreFs *fs, const char *path, bool *dir);              // 1 there, 0 not there, -1 it cannot be told
 void fold_free(Impl &p);
 bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *ops, char *msg, int n);     // false: it could not be finished
-uint32_t work_clean(CoreFs *fs, const char *work, const char *keep);      // the files of the work folder but `keep`; the first number no folder in it uses
+uint32_t work_clean(CoreFs *fs, const char *work, const char *keep);      // the files of the work folder but `keep`; the first number nothing left in it uses; NONE: the folder cannot be listed
 void notice(const char *fmt, const char *a, uint32_t n);
+void notice(const char *fmt, const char *a, const char *b);
 
 }
 

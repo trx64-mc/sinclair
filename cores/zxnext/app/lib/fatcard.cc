@@ -492,7 +492,9 @@ CoreFile *Impl::file_of(uint32_t i)
         if (!hnd[k].f || (hnd[lru].f && hnd[k].use < hnd[lru].use)) lru = k;
     }
     char p[FS_PATH_MAX];
-    CoreFile *f = path(i, p, sizeof(p)) ? fs->open(p, false) : 0;
+    if (!path(i, p, sizeof(p))) return 0;
+    fold_where(*this, p, sizeof(p));
+    CoreFile *f = fs->open(p, false);
     if (!f) return 0;
     if (hnd[lru].f) fs->close(hnd[lru].f);
     hnd[lru].f = f; hnd[lru].h = i; hnd[lru].use = ++use;
@@ -519,9 +521,15 @@ bool Impl::base_read(uint32_t lba, uint32_t n, uint8_t *buf, uint32_t *got)
     uint32_t off = k * SEC;
     memset(buf, 0, n * SEC);
     if (k * (uint64_t)SEC >= b[i].size || (h[i].fl & H_GONE)) return true;
-    fold_settle(*this);                                                     // no file is on its way between two names now
+    fold_settle(*this, false);                                              // no file is on its way between two names now, or it is known where it waits (fold_where)
     if (h[i].fl & H_GONE) return true;
     CoreFile *f = file_of((uint32_t)i);
+    uint64_t fr;
+    if (!f && fold_applying(*this) && fs->free_bytes(dir, &fr)) {           // a step that was done and could not be noted
+        fold_settle(*this, true);
+        if (h[i].fl & H_GONE) return true;
+        f = file_of((uint32_t)i);
+    }
     if (!f) return false;
     uint64_t fsz = f->size();
     uint32_t bytes = off >= fsz ? 0 : fsz - off < n * SEC ? (uint32_t)(fsz - off) : n * SEC;
@@ -669,11 +677,36 @@ bool Impl::put(uint32_t lba, const uint8_t *buf, uint32_t g)
 void Impl::lose(uint32_t lba)
 {
     st.lost++;
-    int bi = lba >= data ? find_base((lba - data) / spc + 2) : -1;
-    if (lba < data || (bi >= 0 && (b[bi].attr & 0x10))) lost_meta = true;
+    if (is_meta(lba)) lost_meta = true;
+    if (is_lost(lba, 1)) return;
     if (nlost && lost[nlost - 1][0] + lost[nlost - 1][1] == lba) { lost[nlost - 1][1]++; return; }
     if (nlost == 32) { lost_all = true; return; }
     lost[nlost][0] = lba; lost[nlost++][1] = 1;
+}
+
+bool Impl::is_meta(uint32_t lba) const
+{
+    int bi = lba >= data ? find_base((lba - data) / spc + 2) : -1;
+    return lba < data || (bi >= 0 && (b[bi].attr & 0x10));
+}
+
+void Impl::found(uint32_t lba)
+{
+    for (uint32_t i = 0; i < nlost; i++) {
+        uint32_t a = lost[i][0], n = lost[i][1], at = lba - a;
+        if (lba < a || at >= n) continue;
+        if (at && at + 1 < n) {                                             // out of the middle: two ranges; without room for that it stays lost
+            if (nlost == 32) return;
+            lost[nlost][0] = lba + 1; lost[nlost++][1] = n - at - 1;
+            lost[i][1] = at;
+        } else {
+            if (!at) lost[i][0]++;
+            if (!--lost[i][1]) { nlost--; lost[i][0] = lost[nlost][0]; lost[i][1] = lost[nlost][1]; }
+        }
+        lost_meta = false;
+        for (uint32_t k = 0; k < nlost; k++) for (uint32_t s = 0; s < lost[k][1] && !lost_meta; s++) lost_meta = is_meta(lost[k][0] + s);
+        return;
+    }
 }
 
 bool Impl::is_lost(uint32_t lba, uint32_t n) const
@@ -734,16 +767,27 @@ Impl::~Impl()
 // ---- the disk ----------------------------------------------------------------------------------------------------------------
 static bool g_want_reset, g_told_early;
 void *g_reserve;
-static char g_notice[4][160];
+static char g_notice[4][200];
 static int g_nin, g_nout;
 
+static void told(void)
+{
+    printf("[card] %s\n", g_notice[g_nin & 3]);
+    if (g_nin - g_nout < 3) g_nin++;                               // a line too many is on the console only
+}
 void notice(const char *fmt, const char *a, uint32_t n)
 {
-    char *t = g_notice[g_nin & 3], nm[64];
+    char nm[64];
     fs_short_name(nm, sizeof(nm), a);
-    snprintf(t, sizeof(g_notice[0]), fmt, nm, (unsigned)n);
-    printf("[card] %s\n", t);
-    if (g_nin - g_nout < 3) g_nin++;                               // a line too many is on the console only
+    snprintf(g_notice[g_nin & 3], sizeof(g_notice[0]), fmt, nm, (unsigned)n);
+    told();
+}
+void notice(const char *fmt, const char *a, const char *b)
+{
+    char nm[64];
+    fs_short_name(nm, sizeof(nm), a);
+    snprintf(g_notice[g_nin & 3], sizeof(g_notice[0]), fmt, nm, b);
+    told();
 }
 
 class FatCard : public CoreFile {
@@ -773,7 +817,7 @@ public:
         for (bool last = false;;) {
             if (p.view(lba, n, buf)) return true;
             if (last) {
-                if (!p.told_bad) notice("Card: a file in %s cannot be read, the machine gets zeros for it", p.dir, 0);
+                if (!p.told_bad) notice("Card: a file in %s cannot be read, the machine gets zeros for it", p.dir, 0u);
                 p.told_bad = true;
                 return false;
             }
@@ -783,14 +827,15 @@ public:
             if (!last) p.io->delay_ms(50);
         }
         p.gone = true;
-        notice(p.pending() ? "Card: %s does not answer, the card is out. What was written waits for it: do not switch off" : "Card: %s does not answer, the card is out. Mount the folder again", p.root + 1, 0);
+        notice(p.pending() ? "Card: %s does not answer, the card is out. What was written waits for it: do not switch off" : "Card: %s does not answer, the card is out. Mount the folder again", p.root + 1, 0u);
+        if (p.pending() && !p.told_wait) p.told_wait = 1;
         return false;
     }
     bool write(uint64_t off, const void *buf, uint32_t len)
     {
         if (((off | len) & (SEC - 1)) || off + len > size()) return false;
         if (g_want_reset) {                                        // the old system writes by the old card's FAT: that must not go onto this one, and the person is told
-            if (!g_told_early) notice("Card: the machine wrote before it had started over with %s: that is not kept", p.dir, 0);
+            if (!g_told_early) notice("Card: the machine wrote before it had started over with %s: that is not kept", p.dir, 0u);
             g_told_early = true;
             return false;
         }
@@ -801,10 +846,11 @@ public:
             p.last_write = p.io->now_ms();
             p.wrote = true;
             if (!p.put(lba, (const uint8_t *)buf + i * SEC, p.gen)) {
-                if (!p.st.lost) notice(p.host_rw ? "Card: %s is full or gone, what the machine saves now is not kept" : "Card: %s is read only, the machine's changes are not kept", (p.host_rw ? p.swork : p.root) + 1, 0);
+                if (!p.st.lost) notice(p.host_rw ? "Card: %s is full or gone, what the machine saves now is not kept" : "Card: %s is read only, the machine's changes are not kept", (p.host_rw ? p.swork : p.root) + 1, 0u);
                 p.lose(lba);
                 return false;
             }
+            if (p.nlost) p.found(lba);
         }
         return true;
     }
@@ -876,26 +922,47 @@ static bool backing(CoreFs *fs, const char *folder, uint64_t *out)
     return true;
 }
 
-// The work folder and the scratch file can be made: the card takes writes.
-static bool make_work(Impl &p, const char *keep_in, const char *keep)
+// A file can be made in the folder and goes again. A file of a person that has the name by chance is passed over; one that a power cut left here is ours by its content.
+static bool probe(CoreFs *fs, const char *dir)
 {
+    char t[FS_PATH_MAX], b[5];
+    for (uint32_t k = 0; k < 100; k++) {
+        bool d = false;
+        if (snprintf(t, sizeof(t), "%s/trx64-write-test%u.tmp", dir, (unsigned)k) >= (int)sizeof(t)) return false;
+        const int h = here(fs, t, &d);
+        if (h < 0) return false;
+        if (h && (d || fs->load(t, b, 5) != 5 || memcmp(b, "TRX64", 5))) continue;
+        const bool ok = fs->save(t, "TRX64", 5);
+        return fs->remove(t) && ok;
+    }
+    return false;
+}
+
+// The work folder and the scratch file can be made: the card takes writes, 0. Else what the person is told.
+static const char *make_work(Impl &p, const char *keep_in, const char *keep)
+{
+    static const char *const no = "Card: %s cannot be written: what the machine saves is lost at eject";
+    static const char *const off = "Card: %s cannot be written: what the machine saves is lost at eject. Writing is switched on in the host's menu: F8, Network drives";
+    static const char *const refused = "Card: %s cannot be written, the server does not allow changes there: what the machine saves is lost at eject";
+    static const char *const room = "Card: %s: without an SD card or a USB stick with free space what the machine saves is lost at eject";
     char t[140], sroot[64];
-    uint64_t room;
-    if (!p.fs->writable(p.dir)) return false;                      // a write protected medium; a network drive that is set to read only
+    uint64_t space;
+    if (!p.fs->writable(p.dir)) return p.remote ? off : no;                      // a write protected medium; a network drive that is set to read only
     snprintf(t, sizeof(t), "%s/trx64", p.root);
-    if (!p.fs->mkdir(t) || !p.fs->mkdir(p.work)) return false;
+    if (!p.fs->mkdir(t) || !p.fs->mkdir(p.work)) return p.remote ? refused : no;
     p.wbase = work_clean(p.fs, p.work, keep_in && !strcmp(keep_in, p.work) ? keep : 0);
+    if (p.wbase == NONE) return no;
     if (p.remote) {
-        snprintf(t, sizeof(t), "%s/probe", p.work);
-        if (!p.fs->save(t, "TRX64", 5) || !p.fs->remove(t) || !scratch_medium(p.fs, sroot, sizeof(sroot), &room)) return false;
+        if (!probe(p.fs, p.work) || !probe(p.fs, p.dir)) return refused;
+        if (!scratch_medium(p.fs, sroot, sizeof(sroot), &space)) return room;
         snprintf(t, sizeof(t), "%s/trx64", sroot);
         snprintf(p.swork, sizeof(p.swork), "%s/trx64/card%d", sroot, p.unit);      // not cleaned: a save of that medium that was cut off may lie there
-        if (!p.fs->mkdir(t) || !p.fs->mkdir(p.swork)) return false;
+        if (!p.fs->mkdir(t) || !p.fs->mkdir(p.swork)) return room;
     }
     static uint32_t serial;
     snprintf(p.sname, sizeof(p.sname), "scratch%u", (unsigned)(++serial & 7));      // the card that is let go after this mount still has its own
     snprintf(t, sizeof(t), "%s/%s", p.swork, p.sname);
-    return p.fs->save(t, "TRX64", 5);
+    return p.fs->save(t, "TRX64", 5) ? 0 : p.remote ? room : no;
 }
 
 static uint64_t t_offer(CoreFs *fs, const char *folder, uint32_t max_mb, uint64_t at_least)
@@ -949,8 +1016,9 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
         unmake(c);
         return 0;
     }
-    if (ops) notice("Card: the last save on %s was cut off and has been completed", p.root + 1, 0);
-    p.host_rw = make_work(p, g_card ? g_card->p.swork : 0, g_card ? g_card->p.sname : 0);
+    if (ops) notice("Card: the last save on %s was cut off and has been completed", p.root + 1, 0u);
+    const char *const ro = make_work(p, g_card ? g_card->p.swork : 0, g_card ? g_card->p.sname : 0);
+    p.host_rw = !ro;
     if (!p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { unmake(c); return 0; }
     // what a save would have to ask for later is taken now
     p.m = (Meta *)malloc(FC_META_SECTORS * sizeof(Meta));
@@ -971,7 +1039,7 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
     g_card = c;
     g_want_reset = true;
     g_told_early = false;
-    if (!p.host_rw) notice("Card: %s cannot be written: what the machine saves is lost at eject", p.root + 1, 0);
+    if (ro) notice(ro, p.dir + 1, 0u);
     return c;
 }
 
@@ -989,8 +1057,14 @@ static bool t_idle(CoreFile *d)
     if (dt > p.st.slice_max_ms) p.st.slice_max_ms = dt;
     if (p.st.failed != bad) {
         if (dt >= 1000) p.retry_at = (p.io->now_ms() + FC_RETRY_SLOW_MS) | 1;
-        if (p.remote && !p.told_wait) notice("Card: %s does not take what was saved. It is tried again: do not switch off", p.root + 1, 0);
-        p.told_wait = true;
+        const bool open = fold_applying(p);
+        const uint8_t tell = open && g_refused[0] ? 2 : 1;
+        if (tell > p.told_wait) {
+            if (tell == 2) notice("Card: %s: the server does not allow changes there. The save waits in %s and is tried again: do not switch off", g_refused, p.work + 1);
+            else if (open) notice("Card: %s does not take what was saved. It waits in %s and is tried again: do not switch off", p.root + 1, p.work + 1);
+            else notice("Card: %s does not take what was saved. It is tried again: do not switch off", p.root + 1, 0u);
+            p.told_wait = tell;
+        }
     }
     return p.pending();
 }
