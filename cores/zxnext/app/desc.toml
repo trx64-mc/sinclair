@@ -70,7 +70,7 @@ bind = [ { arg = "unit", int = 0 } ]
 
 # T387: a folder as the card: the menu asks for the folder, then for the size in GB; the text handed over is "<folder>/<GB>"
 [[task]]
-label = "Mount folder as SD card"
+label = "Mount folder as SD card and reset"
 op = "sectors.mount_folder"
 bind = [ { arg = "path", text = true }, { arg = "unit", int = 0 } ]
 closes_menu = true
@@ -103,8 +103,8 @@ eject_op = "sectors.eject"
 eject_bind = [ { arg = "unit", int = 0 } ]
 exts = ".img"
 mount = "Mount SD image"
-empty_tasks = "Mount folder as SD card"
-mounted_tasks = "Mount folder as SD card"
+empty_tasks = "Mount folder as SD card and reset"
+mounted_tasks = "Mount folder as SD card and reset"
 
 [[filetype]]
 ext = ".img"

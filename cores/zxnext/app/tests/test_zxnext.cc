@@ -222,7 +222,7 @@ static void folder_card()
     CHECK(strstr(sec_name(&r.c, 0), "next (folder)") != 0);
     r.io.regs[ZXN_BOARD_ID] = 0xEE;
     r.io.regs[ZXN_CTRL] = 0xEE;
-    r.io.post(true, 5);                                        // the old system's write, before the machine has started over
+    r.io.post(true, 5);                                        // a request of the old system; the gateware lets it go with the reset (zxn_sd.v), this model keeps it: it is served after the restart only
     CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
     CHECK_EQ(r.io.regs[ZXN_CTRL], 0);                         // held and let go again
     CHECK_EQ(r.io.regs[ZXN_BOARD_ID], 3);                     // Issue 5, from the table in the folder's file
@@ -235,6 +235,33 @@ static void folder_card()
     r.io.regs[ZXN_CTRL] = 0xEE;
     CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
     CHECK_EQ(r.io.regs[ZXN_CTRL], 0xEE);                      // once only
+    // the restart is refused: the card comes out and the person is told; nothing is served or taken in between
+    CHECK_EQ(ops_call(&r.c, "sectors.mount_folder", in, 2, &res), OPE_OK);
+    r.c.identity_refused = true;
+    snprintf(r.c.identity_why, sizeof(r.c.identity_why), "made up reason");
+    r.io.post(true, 5);
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    CHECK(sec_name(&r.c, 0) == 0);
+    CHECK_EQ(r.io.regs[ZXN_SD_MOUNT], 0);
+    CHECK(r.c.notice_pending && strstr(r.c.notice, "not mounted") && strstr(r.c.notice, "made up reason"));
+    CHECK(!fatcard_wants_reset());
+    r.c.identity_refused = false;
+    r.c.notice_pending = false;
+    // a write on a card that waits for the restart is refused and told
+    CHECK_EQ(ops_call(&r.c, "sectors.mount_folder", in, 2, &res), OPE_OK);
+    r.io.post(true, 5);
+    CHECK_EQ(sec_service(&r.c, 16), 1);
+    const char *told = fatcard_notice();
+    CHECK(told && strstr(told, "not kept"));
+    // a stored folder at the start: mounted while the machine is held, let go once, no second restart
+    CHECK_EQ(zxnext_desc.init(&r.c, msg, sizeof(msg)), 0);
+    r.c.media_restoring = true;
+    CHECK_EQ(ops_call(&r.c, "sectors.mount_folder", in, 2, &res), OPE_OK);
+    r.c.media_restoring = false;
+    CHECK_EQ(zxnext_desc.release(&r.c, msg, sizeof(msg)), 0);
+    r.io.regs[ZXN_CTRL] = 0xEE;
+    CHECK_EQ(call(r, "zxnext.service"), OPE_OK);
+    CHECK_EQ(r.io.regs[ZXN_CTRL], 0xEE);
     CHECK_EQ(sec_eject(&r.c, 0, msg, sizeof(msg)), 0);
     CHECK_EQ(fs.open_files, 0);
 }

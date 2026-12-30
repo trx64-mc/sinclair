@@ -159,7 +159,6 @@ static int zxn_init(CoreCtx *c, char *, int)
     engines_before_hold(c);                       // what the Next wrote to the card is in the file before the machine starts over
     c->io->wr(ZXN_CTRL, ZXN_HOLD);
     c->io->mode_reset(true);
-    fatcard_machine_reset();                      // the machine reads its card anew: a folder mounted before this may be written now
     wr32(c, ZXN_RAM_BASE, 0x01000000u + ZXN_W_RAM);
     wr32(c, ZXN_STAGE_BASE, 0x01000000u + ZXN_W_STAGE);
     if (!st->default_done) {                      // once: an image that was ejected stays ejected over a Reset
@@ -173,6 +172,7 @@ static int zxn_release(CoreCtx *c, char *, int)
 {
     c->io->wr(ZXN_CTRL, 0);
     c->io->mode_reset(false);
+    fatcard_machine_started();                    // held since zxn_init: it reads its card anew, also a folder that was mounted while it was held (the stored media at the start, a config)
     return 0;
 }
 
@@ -202,11 +202,14 @@ static void write_rtc(CoreCtx *c)
 static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
 {
     engines_of(c);
-    if (fatcard_wants_reset()) {                  // a folder was put in as the card: the system in the machine still has the old card's FAT, so it starts over (T387 D6)
-        char msg[120];
+    if (fatcard_wants_reset() && !c->media_restoring) {      // a folder was put in as the card: the system in the machine still has the old card's FAT, so it starts over (T387 D9)
+        char msg[160], no[160];
         zxn_state(c)->default_done = true;
-        if (boot_cold_reset(c, msg, sizeof(msg))) {
-            snprintf(c->notice, sizeof(c->notice), "%s", msg);
+        if (boot_cold_reset(c, msg, sizeof(msg))) {          // refused: the machine must not go on with this card, so it comes out again
+            if (sec_eject(c, 0, no, sizeof(no))) {
+                printf("[zxnext] the folder stays in, no sector is served: %s\n", no);
+            }
+            snprintf(c->notice, sizeof(c->notice), "The folder is not mounted, the Next did not start over: %s", msg);
             c->notice_pending = true;
         }
     }
@@ -216,7 +219,7 @@ static int op_service(CoreCtx *c, const OpArgs &, OpOut &o)
             c->notice_pending = true;
         }
     }
-    if (sec_service(c, 16)) {
+    if (!fatcard_wants_reset() && sec_service(c, 16)) {      // no sector of the new card for the old system
         o.more = true;
     }
     sec_idle(c);
@@ -309,7 +312,7 @@ static const OpBind mfold[] = { B_TEXT("path"), B_INT("unit", 0) };
 static const Task tasks[] = {
     { "Reset",                        "machine.cold_reset", 0,  0, true },
     { "Eject the SD image",           "sectors.eject",      sd0, 1, false },
-    { "Mount folder as SD card",      "sectors.mount_folder", mfold, 2, true, "Size of the card in GB", "sectors.folder.offer", true, "Use this folder" },
+    { "Mount folder as SD card and reset",      "sectors.mount_folder", mfold, 2, true, "Size of the card in GB", "sectors.folder.offer", true, "Use this folder" },
     { "F3: 50 / 60 Hz",               "zxnext.fkey",        f3, 1, false, 0, 0, false, 0, "machine" },
     { "F8: CPU speed",                "zxnext.fkey",        f8, 1, false, 0, 0, false, 0, "machine" },
     { "NMI: Multiface (M1 button)",   "zxnext.nmi_m1",      0,  0, true },
@@ -322,7 +325,7 @@ static const FileAction img_actions[] = {
 static const FileType filetypes[] = { { ".img", img_actions, 2 } };
 
 static const MediaSlot media[] = {
-    { "SD", "zxnext.sd.image", "sectors.eject", sd0, 1, 0, ".img", "Mount SD image", "Mount folder as SD card", "Mount folder as SD card" },
+    { "SD", "zxnext.sd.image", "sectors.eject", sd0, 1, 0, ".img", "Mount SD image", "Mount folder as SD card and reset", "Mount folder as SD card and reset" },
 };
 
 static const MemRegion zxnext_mem_regions[] = { { 0, 0x200000, MK_DDR, ZXN_W_RAM, 0, "RAM (2 MB)" } };
