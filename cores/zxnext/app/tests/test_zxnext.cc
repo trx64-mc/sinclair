@@ -29,6 +29,12 @@ struct ZxnIo : FakeIo {
         for (int i = 0; i < 4; i++) regs[ZXN_MBOX_LBA + i] = (uint8_t)(lba >> (8 * i));
     }
     bool pending() const { return regs[ZXN_MBOX_STATUS] & 1; }
+    int ram_not_held = 0;                                 // writes into the machine's 2 MB while it was not held
+    void ddr_write(uint32_t off, const void *p, uint32_t n)
+    {
+        if (off < 0x200000 && regs[ZXN_CTRL] != ZXN_HOLD) ram_not_held++;
+        FakeIo::ddr_write(off, p, n);
+    }
 };
 
 struct ZxnRig {
@@ -281,8 +287,39 @@ static void folder_card()
     CHECK_EQ(fs.open_files, 0);
 }
 
+// T387 section 6 (S34, S35): every init clears the machine's 2 MB while it is held and leaves the jumps and the start program there; nothing is served before the release
+static void start_from_the_card()
+{
+    static const uint8_t prog[] = { 0xF3, 0xED, 0x91, 0x8C, 0x00, 0xED, 0x91, 0x8F, 0x00, 0xED, 0x91, 0x85, 0xFF, 0xED, 0x91, 0x03, 0x07,
+                                    0xED, 0x91, 0x0A, 0x01, 0xED, 0x91, 0x02, 0x01, 0x18, 0xFE };
+    std::vector<uint8_t> want(0x200000, 0);
+    for (uint32_t a : { 0x00000, 0x04000, 0x08000, 0x0C000, 0x10000, 0x18000, 0x1C000 }) {
+        want[a] = 0xC3;
+        want[a + 2] = 0x80;
+    }
+    memcpy(&want[0x48000], prog, sizeof(prog));
+    FakeFs fs;
+    fs.put("/usb1/roms/zxnext/next.img", image(2048, 7));
+    ZxnRig r(&fs);
+    r.io.regs[ZXN_FEAT] = 0x01;
+    char msg[200];
+    for (int run = 0; run < 2; run++) {                    // the start of the core, then a Reset
+        memset(&r.io.ddr[0], 0xEE, 0x200000 + 512);
+        r.io.post(false, 0);
+        CHECK_EQ(zxnext_desc.init(&r.c, msg, sizeof(msg)), 0);
+        CHECK(!memcmp(&r.io.ddr[0], &want[0], want.size()));
+        CHECK_EQ(r.io.ddr[0x200000], 0xEE);                // the staging sector behind the 2 MB is not the machine's memory
+        CHECK(r.io.pending());
+        CHECK_EQ(r.io.regs[ZXN_CTRL], ZXN_HOLD);
+        CHECK_EQ(zxnext_desc.release(&r.c, msg, sizeof(msg)), 0);
+        CHECK_EQ(r.io.regs[ZXN_CTRL], 0);
+    }
+    CHECK_EQ(r.io.ram_not_held, 0);
+}
+
 int main()
 {
+    start_from_the_card();
     folder_card();
     // --- no image: the core still starts (its boot ROM shows its own error), and the application says what to do
     {

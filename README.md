@@ -14,6 +14,7 @@ Each core is a large core: its own bitstream, its own `.cor`, its own app. State
 
 ## New in 0.6.0 (ZX Spectrum Next)
 
+- **`Reset` starts the Next from its card**, as F1 of a real Next: its memory is cleared, the firmware of the card loads the ROMs again and its start screen shows. A card with another NextZXOS version therefore starts after a mount, without `Version mismatch`.
 - **A folder as the SD card**: F1, `SD`, `Mount folder as SD card and reset` shows a folder on the SD card, a USB stick or a network drive (SMB, NFS) to the Next as its SD card, without an `.img` file. What the Next saves goes back into the folder (below).
 
 ## New in 0.5.0

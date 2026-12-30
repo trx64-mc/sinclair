@@ -153,6 +153,42 @@ static bool mount_default(CoreCtx *c)
     return false;
 }
 
+// ---- the start from the card (T387 section 6) ------------------------------------------------------------------------------
+// The Next's ROMs are files of its card: the boot ROM loads TBBLUE.FW, and this copies the ROMs into the memory. The boot ROM is mapped after a reset in
+// config mode only (zxnext.vhd, bootrom_en), and the firmware leaves that mode. Our reset is the Next's soft reset: without what follows it would start the
+// ROMs of the card that was in before. So the held machine's 2 MB are cleared (NextZXOS then finds nothing of an earlier run), every ROM that can lie at
+// address 0 jumps to 8000, and the program there sets config mode and resets: the boot ROM then loads everything from the card, as after F1 of a real Next.
+// At a first start the boot ROM is on already and none of this is read.
+enum { ZXN_RAM_SIZE = 0x200000, ZXN_PROG_AT = 0x48000 };          // 0x48000 is bank 2: what the Next's CPU sees at 8000 after a reset (MMU4 = page 4)
+
+// JP 8000 at the start of each of these: the four Spectrum ROMs, the DivMMC ROM, the two Alt ROMs (zxnext.vhd, the memory decode of 0000-3FFF)
+static const uint32_t zxn_rom_starts[] = { 0x00000, 0x04000, 0x08000, 0x0C000, 0x10000, 0x18000, 0x1C000 };
+static const uint8_t zxn_jp_prog[] = { 0xC3, 0x00, 0x80 };
+
+static const uint8_t zxn_prog[] = {
+    0xF3,                            // DI                the program is not interrupted
+    0xED, 0x91, 0x8C, 0x00,          // NEXTREG 8C,00     Alt ROM off, no lock: a reset keeps the low half of this register
+    0xED, 0x91, 0x8F, 0x00,          // NEXTREG 8F,00     memory mapping mode of the +3: a reset keeps this register
+    0xED, 0x91, 0x85, 0xFF,          // NEXTREG 85,FF     the next reset sets the port enables (82 to 85) to ones by itself
+    0xED, 0x91, 0x03, 0x07,          // NEXTREG 03,07     config mode
+    0xED, 0x91, 0x0A, 0x01,          // NEXTREG 0A,01     as at power-on: DivMMC automap off (a reset keeps it, and the DivMMC would then take the firmware's writes into 0000-3FFF)
+    0xED, 0x91, 0x02, 0x01,          // NEXTREG 02,01     soft reset: in config mode it switches the boot ROM on
+    0x18, 0xFE,                      // JR $              until the reset takes hold
+};
+
+// The machine is held, and RAM_BASE points at its memory.
+static void write_start_program(CoreCtx *c)
+{
+    static uint8_t zero[4096];
+    for (uint32_t o = 0; o < ZXN_RAM_SIZE; o += sizeof(zero)) {
+        c->io->ddr_write(ZXN_W_RAM + o, zero, sizeof(zero));
+    }
+    for (unsigned i = 0; i < sizeof(zxn_rom_starts) / sizeof(zxn_rom_starts[0]); i++) {
+        c->io->ddr_write(ZXN_W_RAM + zxn_rom_starts[i], zxn_jp_prog, sizeof(zxn_jp_prog));
+    }
+    c->io->ddr_write(ZXN_W_RAM + ZXN_PROG_AT, zxn_prog, sizeof(zxn_prog));
+}
+
 static int zxn_init(CoreCtx *c, char *, int)
 {
     ZxnState *st = zxn_state(c);
@@ -161,6 +197,7 @@ static int zxn_init(CoreCtx *c, char *, int)
     c->io->mode_reset(true);
     wr32(c, ZXN_RAM_BASE, 0x01000000u + ZXN_W_RAM);
     wr32(c, ZXN_STAGE_BASE, 0x01000000u + ZXN_W_STAGE);
+    write_start_program(c);                       // every Reset starts from the card
     if (!st->default_done) {                      // once: an image that was ejected stays ejected over a Reset
         st->default_done = mount_default(c);
     }
