@@ -38,8 +38,8 @@ struct Impl {
     CoreFs *fs;
     CoreIo *io;
     int unit;
-    char dir[260], root[64], work[96];                          // the folder, "/usb0", "/usb0/trx64/card0"
-    bool host_rw, base_is_root;
+    char dir[260], root[64], work[96], swork[96];               // the folder, "/usb0", "/usb0/trx64/card0", the scratch file's folder (the same one, but for a share)
+    bool host_rw, base_is_root, remote, gone, told_wait, told_bad;
     FcStats st;
     char report[400];
     // the index
@@ -90,6 +90,9 @@ struct Impl {
     Impl();
     ~Impl();
 };
+
+bool root_is(const char *path, const char *name);               // the medium of the path, any case
+bool local_root(const char *path);                              // on the SD card or a USB stick: no network drive can have these names (T352, ndcfg_name_ok)
 
 extern void *g_reserve;                                         // FC_SAVE_BYTES while a card is mounted and nothing is folded back
 

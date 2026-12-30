@@ -182,9 +182,48 @@ struct Fat {
     void poke(const std::string &p, uint32_t sec, uint8_t v) { uint32_t d2; Ent e; find(p, &d2, &e); std::vector<uint32_t> c = chain(e.first); uint8_t b[512]; memset(b, v, 512); wr(lba(c[sec / spc]) + sec % spc, b); }
 };
 
+// Everything below /nas is a share: a call costs what 4 ms a round trip and 0.9 MB/s make of it, the server can be away, hang or be late once, and a rename replaces what is there (NFS).
+struct ShareFs : FakeFs {
+    FakeIo *io = 0; bool away = false, hangs = false, locked = false, twins = false; uint32_t back_at = 0; int late = -1, stats = 0;
+    static bool net(const char *p) { return !strncasecmp(p, "/nas", 4); }
+    bool up(const char *p, uint32_t ms)
+    {
+        if (!net(p)) return true;
+        if (away && back_at && (int32_t)(io->t - back_at) >= 0) away = false;
+        if (away) { io->delay_ms(hangs ? 6000 : 0); return false; }
+        io->delay_ms(ms);
+        return true;
+    }
+    struct NetFile : CoreFile {
+        ShareFs *s; CoreFile *f; uint64_t block = ~0ull;
+        NetFile(ShareFs *o, CoreFile *i) : s(o), f(i) { }
+        ~NetFile() { delete f; }
+        uint64_t size() { return f->size(); }
+        bool writable() { return f->writable(); }
+        bool read(uint64_t off, void *b, uint32_t n) { bool miss = off / 65536 != block; block = off / 65536; return s->up("/nas", miss ? 76 : 0) && f->read(off, b, n); }
+        bool write(uint64_t off, const void *b, uint32_t n) { return s->up("/nas", n / 900 + 1) && f->write(off, b, n); }
+        bool sync() { return s->up("/nas", 12) && f->sync(); }
+    };
+    CoreFile *open(const char *p, bool rw) { if (!up(p, 24)) return 0; CoreFile *f = FakeFs::open(p, rw && !(locked && net(p))); return f && net(p) ? new NetFile(this, f) : f; }
+    int list(const char *d, FsEntry *o, int max)
+    {
+        if (!up(d, 45)) return -1;
+        int n = FakeFs::list(d, o, max);
+        if (twins && !strcasecmp(d, "/nas/next") && n >= 0 && n < max) { memset(&o[n], 0, sizeof(o[n])); snprintf(o[n].name, sizeof(o[n].name), "tbblue.FW"); o[n++].size = 5; }
+        return n;
+    }
+    bool stat(const char *p, uint64_t *z, bool *d) { if (!up(p, 8)) return false; if (net(p) && stats++ == late) { io->delay_ms(6000); return false; } return FakeFs::stat(p, z, d); }
+    bool free_bytes(const char *p, uint64_t *o) { return up(p, 4) && FakeFs::free_bytes(p, o); }
+    bool writable(const char *p) { return !(locked && net(p)); }
+    bool mkdir(const char *p) { return up(p, 12) && !(locked && net(p) && !is_dir(p)) && FakeFs::mkdir(p); }
+    bool save(const char *p, const void *b, uint32_t n) { return up(p, 30) && !(locked && net(p)) && FakeFs::save(p, b, n); }
+    bool remove(const char *p) { return up(p, 12) && !(locked && net(p)) && FakeFs::remove(p); }
+    bool rename(const char *a, const char *b) { if (!up(a, 12) || (locked && net(a))) return false; if (net(b) && has(b) && has(a)) { files.erase(lower(b)); names.erase(lower(b)); } return FakeFs::rename(a, b); }
+};
+
 struct Rig {
-    FakeFs fs; FakeIo io; CoreFile *d; char msg[200];
-    Rig() : d(0) { msg[0] = 0; }
+    ShareFs fs; FakeIo io; CoreFile *d; char msg[200];
+    Rig() : d(0) { msg[0] = 0; fs.io = &io; fs.put("/SD/readme", Bytes(3)); }
     bool mount(const char *dir = "/usb0/next", uint64_t want = 256u << 20)
     {
         const FolderHdApi *a = fatcard_table();
@@ -210,21 +249,21 @@ static bool same(const Tree &a, const Tree &b, const char *w)
     for (auto &x : b) if (!a.count(x.first)) printf("%s: only on the right: %s\n", w, x.first.c_str());
     return false;
 }
-static void fill(FakeFs &fs)
+static void fill(FakeFs &fs, const std::string &m = "/usb0")
 {
-    fs.put("/usb0/next/TBBLUE.FW", pat(9000, 1));
-    fs.put("/usb0/next/machines/next/config.ini", pat(900, 2));
-    fs.put("/usb0/next/games/Jet Pack (made up) [48K].tap", pat(9500, 3));
-    fs.put("/usb0/next/games/jet pack (made up) 2.tap", pat(4096, 4));
-    fs.put("/usb0/next/games/a.b.c.sna", pat(4097, 5));
-    fs.put("/usb0/next/games/big.nex", pat(70000, 6));
-    fs.put("/usb0/next/empty.txt", Bytes());
-    fs.put("/usb0/next/dot/ls", pat(1, 7));
-    fs.put("/usb0/next/\xC3\x9C" "bersicht.txt", pat(513, 8));
-    fs.put("/usb0/next/._ls", pat(100, 9));
-    fs.put("/usb0/next/.DS_Store", pat(100, 10));
-    fs.put("/usb0/other/keep.bin", pat(1000, 11));
-    fs.dirs.insert("/usb0/next/nothing"); fs.names["/usb0/next/nothing"] = "/usb0/next/nothing";
+    fs.put(m + "/next/TBBLUE.FW", pat(9000, 1));
+    fs.put(m + "/next/machines/next/config.ini", pat(900, 2));
+    fs.put(m + "/next/games/Jet Pack (made up) [48K].tap", pat(9500, 3));
+    fs.put(m + "/next/games/jet pack (made up) 2.tap", pat(4096, 4));
+    fs.put(m + "/next/games/a.b.c.sna", pat(4097, 5));
+    fs.put(m + "/next/games/big.nex", pat(70000, 6));
+    fs.put(m + "/next/empty.txt", Bytes());
+    fs.put(m + "/next/dot/ls", pat(1, 7));
+    fs.put(m + "/next/\xC3\x9C" "bersicht.txt", pat(513, 8));
+    fs.put(m + "/next/._ls", pat(100, 9));
+    fs.put(m + "/next/.DS_Store", pat(100, 10));
+    fs.put(m + "/other/keep.bin", pat(1000, 11));
+    fs.dirs.insert(m + "/next/nothing"); fs.names[m + "/next/nothing"] = m + "/next/nothing";
 }
 static Tree shown(const Tree &h) { Tree t = h; t.erase("._ls"); t.erase(".ds_store"); return t; }
 static void dump(CoreFile *d, const char *name)
@@ -273,10 +312,10 @@ static void s2_limits()
     Fat f(q.d); Tree t = f.tree();
     CHECK(t.count(l60 + ".tap") && !t.count(lng + ".tap") && !t.count("huge.bin"));   // 56 to 126 characters are fine
     q.eject();
-    struct NoFree : FakeFs { bool free_bytes(const char *, uint64_t *) { return false; } } net;     // a network drive tells no free space
+    struct NoFree : FakeFs { bool free_bytes(const char *, uint64_t *) { return false; } } net;     // an FTP folder tells no free space
     net.put("/ftp/x/a", pat(1, 1));
     char m[200];
-    CHECK(!fatcard_table()->mount(&net, &q.io, 0, "/ftp/x", 1u << 30, 4096, m, sizeof(m)) && strstr(m, "network"));
+    CHECK(!fatcard_table()->mount(&net, &q.io, 0, "/ftp/x", 1u << 30, 4096, m, sizeof(m)) && strstr(m, "FTP"));
 }
 
 // The size as the menu hands it over: the table of the SDK's folderhd_parse_gb. A folder that is too wide; a save after the largest mount finds its memory (the reserve is there again).
@@ -316,6 +355,107 @@ static void machine_session(Fat &f)
     f.rename("dot/ls", "dot/ls2"); f.create("dot/ls", pat(77, 24));        // a name changes hands
     f.del("empty.txt");
     f.create("zero.txt", Bytes());
+}
+
+static int idle(Rig &r, uint32_t ms) { int n = 0; for (uint32_t t0 = r.io.t; r.io.t - t0 < ms; n++) { if (!fatcard_table()->idle_slice(r.d)) break; r.io.delay_ms(5); } return n; }
+static bool noticed(const char *w) { bool hit = false; while (const char *t = fatcard_notice()) { printf("S3: %s\n", t); hit = hit || strstr(t, w); } return hit; }
+static void machine_session(Fat &f);
+
+static void s3_share()
+{
+    const uint32_t hold = 2684;                                             // zxn_sd.v: 2^28 clocks of 100 MHz
+    while (fatcard_notice()) { }
+    {   // read, write and save as on a stick; the scratch file is on the SD card; no block is later than the machine is held, also while a journal is carried out
+        Rig r; fill(r.fs, "/nas"); r.fs.twins = true; r.fs.put("/nas/next/what?.txt", pat(9, 9));
+        CHECK(r.mount("/nas/next"));
+        FolderHdInfo in; fatcard_table()->info(r.d, &in);
+        CHECK(in.host_writable && strstr(in.report, "1 with a name FAT cannot hold") && strstr(in.report, "1 named twice but for the case"));
+        Fat f(r.d); Tree h = shown(r.host("/nas/next/")); h.erase("what?.txt");
+        uint32_t worst = 0, t0;
+        CHECK(same(files_of(f.tree()), h, "S3")); CHECK_EQ(f.errors, 0);
+        machine_session(f);
+        for (int i = 0; i < 12; i++) { char n[20]; snprintf(n, sizeof(n), "n%d.bin", i); f.create(n, pat(3000, i)); }
+        bool sd = false, nas = false;
+        for (auto &x : r.fs.files) { sd = sd || !x.first.compare(0, 24, "/sd/trx64/card0/scratch1") || x.first.find("/sd/trx64/card0/scratch") == 0; nas = nas || x.first.find("/nas/trx64/card0/scratch") == 0; }
+        CHECK(sd && !nas);
+        Tree want = files_of(f.tree());
+        Fat::Ent e; uint32_t dir; CHECK(f.find("TBBLUE.FW", &dir, &e) || f.find("n1.bin", &dir, &e));
+        for (int i = 0; i < 4000; i++) {
+            bool more = fatcard_table()->idle_slice(r.d);
+            uint8_t b[512]; t0 = r.io.t; CHECK(r.d->read((uint64_t)f.lba(f.find("games/big.nex", &dir, &e) ? e.first : 2) * 512, b, 512));
+            if (r.io.t - t0 > worst) worst = r.io.t - t0;
+            r.io.delay_ms(5);
+            if (!more && !fatcard_table()->dirty(r.d)) break;
+        }
+        h = shown(r.host("/nas/next/")); h.erase("what?.txt");
+        CHECK(same(want, h, "S3 saved"));
+        printf("S3: a share: the longest a read waited while a save ran: %u ms (the machine is held for %u)\n", worst, hold);
+        CHECK(worst < hold);
+        CHECK(!noticed("not"));
+    }
+    {   // a server that is late once, at every place of a save: nothing is skipped, replaced or lost
+        int runs = 0;
+        for (int k = 0; k < 400; k++, runs++) {
+            Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next"));
+            Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 40)); f.rename("games/a.b.c.sna", "dot/moved.sna"); f.del("dot/ls"); f.create("new.bin", pat(5000, 41));
+            Tree want = files_of(f.tree());
+            r.fs.stats = 0; r.fs.late = k;
+            for (int i = 0; i < 9 && fatcard_table()->dirty(r.d); i++) { idle(r, 60000); r.io.delay_ms(FC_RETRY_SLOW_MS + 1); }
+            CHECK(!fatcard_table()->dirty(r.d));
+            bool hit = r.fs.stats > k;
+            CHECK(same(want, shown(r.host("/nas/next/")), "S3 late"));
+            if (!hit) break;
+        }
+        while (fatcard_notice()) { }
+        printf("S3: late once at each of %d looks for a file: the folder is always the card\n", runs);
+        CHECK(runs > 10 && runs < 400);
+    }
+    {   // cut off at every seventh change: the old folder, the new one, or on the way with only the deletion to come
+        int cuts = 0;
+        for (int n = 0; n < 400; n += 7, cuts++) {
+            Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next"));
+            Fat f(r.d); f.rewrite("machines/next/config.ini", pat(1000, 40)); f.create("new.bin", pat(5000, 41));
+            Tree was = shown(r.host("/nas/next/")), want = files_of(f.tree());
+            r.fs.mut_budget = n; r.fs.budget_mode = 1;
+            bool ok = r.d->sync();
+            r.d = 0; r.fs.mut_budget = -1; r.fs.gone = false;                // the power: the card's object is forgotten
+            CHECK(r.mount("/nas/next"));
+            Tree now = shown(r.host("/nas/next/"));
+            CHECK(now == was || now == want); CHECK(!ok || now == want);
+            if (ok) break;
+        }
+        while (fatcard_notice()) { }
+        CHECK(cuts > 1);
+    }
+    {   // away for 1.5 s: the read waits and nobody notices; then away for good: the card counts as gone, what was written waits and is saved when the server is back
+        Rig r; fill(r.fs, "/nas"); CHECK(r.mount("/nas/next"));
+        Fat f(r.d); Fat::Ent e; uint32_t dir; uint8_t b[512]; CHECK(f.find("games/big.nex", &dir, &e));
+        r.fs.away = true; r.fs.back_at = r.io.t + 1500;
+        uint32_t t0 = r.io.t;
+        CHECK(r.d->read((uint64_t)f.lba(e.first) * 512, b, 512) && !memcmp(b, pat(512, 6).data(), 512)); CHECK(!fatcard_gone() && r.io.t - t0 < hold); CHECK(!fatcard_notice());
+        f.create("late.bin", pat(5000, 42));
+        r.fs.away = r.fs.hangs = true; r.fs.back_at = 0;
+        idle(r, 20000);                                                     // each call to the server hangs for 6 s; the save fails at the second
+        CHECK(fatcard_table()->dirty(r.d)); CHECK(noticed("do not switch off"));
+        r.io.delay_ms(10000); t0 = r.io.t; fatcard_table()->idle_slice(r.d);
+        CHECK_EQ(r.io.t, t0);                                               // no new try for 30 s: each stops the menu for 6
+        CHECK(!r.d->read((uint64_t)f.lba(e.first) * 512 + 65536, b, 512)); CHECK(fatcard_gone()); CHECK(noticed("does not answer"));
+        CHECK(!r.d->write((uint64_t)f.lba(e.first) * 512, b, 512));
+        CHECK(!r.d->sync());                                                // the eject is refused: the write is still here
+        r.fs.away = false; r.io.delay_ms(FC_RETRY_SLOW_MS + 1);
+        idle(r, 60000);
+        CHECK(!fatcard_table()->dirty(r.d)); CHECK(r.host("/nas/next/")["late.bin"] == pat(5000, 42)); CHECK(r.host("/nas/next/")["games/big.nex"] == pat(70000, 6));
+        r.eject(); CHECK(!fatcard_gone());
+        r.fs.away = true; CHECK(!r.mount("/nas/next") && strstr(r.msg, "nas does not answer"));
+    }
+    {   // a drive that is set to read only: told at the mount, readable, and nothing on it changes
+        Rig r; fill(r.fs, "/nas"); r.fs.locked = true; auto was = r.fs.files;
+        CHECK(r.mount("/nas/next")); CHECK(noticed("cannot be written"));
+        FolderHdInfo in; fatcard_table()->info(r.d, &in); CHECK(!in.host_writable);
+        Fat f(r.d); CHECK(same(files_of(f.tree()), shown(r.host("/nas/next/")), "S3 read only"));
+        f.create("x.bin", pat(100, 1)); r.d->sync(); r.eject();
+        CHECK(r.fs.files == was); while (fatcard_notice()) { }
+    }
 }
 
 static void s4_write_back()
@@ -507,7 +647,7 @@ static void s11_clusters_change_hands()
 // Arguments: the numbers of the scenarios to run (a negative control runs the one that has to see it); none: all.
 int main(int argc, char **argv)
 {
-    static const struct { int no; void (*fn)(); } all[] = { { 1, s1_mount_and_read }, { 2, s2_limits }, { 4, s4_write_back }, { 5, s5_power_cut }, { 6, s6_outside }, { 7, s7_medium_full },
+    static const struct { int no; void (*fn)(); } all[] = { { 1, s1_mount_and_read }, { 2, s2_limits }, { 3, s3_share }, { 4, s4_write_back }, { 5, s5_power_cut }, { 6, s6_outside }, { 7, s7_medium_full },
         { 8, s8_damaged_card }, { 9, s9_idle_slices }, { 10, s10_read_during_apply }, { 11, s11_clusters_change_hands }, { 12, s12_size_and_memory } };
     for (auto &a : all) {
         bool on = argc < 2;

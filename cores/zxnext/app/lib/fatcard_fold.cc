@@ -94,7 +94,7 @@ static bool drop(Impl &p, bool failed, const char *why)
 {
     if (failed) {
         p.st.failed++;
-        p.retry_at = p.io->now_ms() + 5000;
+        p.retry_at = p.io->now_ms() + FC_RETRY_MS;
         if (p.st.failed <= 40) printf("[card] the write-back waits: %s\n", why);
     } else {
         p.st.aborted++;
@@ -354,6 +354,7 @@ static uint32_t depth(const Impl &p, uint32_t i, bool now)               // now:
 static bool plan(Impl &p)
 {
     Fold *f = p.f;
+    const uint32_t batch = p.remote ? FC_BATCH_NET : FC_BATCH;
     // what is gone from the card: only an object whose first cluster is free again or belongs to somebody else (rule of the head)
     uint32_t dels = 0;
     for (uint32_t i = 1; i < p.nh; i++) {
@@ -370,9 +371,9 @@ static bool plan(Impl &p)
         for (uint32_t i = 1; i < p.nh; i++) f->n[i].fl &= (uint8_t)~N_DEL;
         dels = 0;
     }
-    for (uint32_t k = 0; k < f->nchg && f->nsel < FC_BATCH; k++) if (!(f->n[f->chg[k]].fl & N_BAD)) select(f, f->chg[k]);
+    for (uint32_t k = 0; k < f->nchg && f->nsel < batch; k++) if (!(f->n[f->chg[k]].fl & N_BAD)) select(f, f->chg[k]);
     if (!f->nsel) {
-        for (uint32_t i = p.nh; i-- > 1 && dels && f->nsel < FC_BATCH; ) {        // children are behind their folders in the index, but for moved ones
+        for (uint32_t i = p.nh; i-- > 1 && dels && f->nsel < batch; ) {        // children are behind their folders in the index, but for moved ones
             if (!(f->n[i].fl & N_DEL)) continue;
             bool child = false;
             for (uint32_t j = 1; (p.h[i].fl & H_DIR) && j < p.nh && !child; j++) child = p.h[j].parent == i && !(p.h[j].fl & H_GONE) && !(f->n[j].fl & N_SEL);
@@ -690,6 +691,33 @@ static bool commit(Impl &p)
     return ok;
 }
 
+// Is there an object at `path`: 1 yes, 0 no, -1 it cannot be told. On a share a stat that fails may be a server that was late: only a listing without the name says no. Taking "late" for "not there"
+// would skip a step of the journal, or rename over a file (an NFS rename replaces without a word).
+static int here(CoreFs *fs, const char *path, bool *dir)
+{
+    uint64_t sz;
+    bool d;
+    if (fs->stat(path, &sz, &d)) { if (dir) *dir = d; return 1; }
+    if (local_root(path)) return 0;
+    char up[FS_PATH_MAX + 64];
+    const char *s = strrchr(path, '/');
+    if (!s || s == path || (size_t)(s - path) >= sizeof(up)) return -1;
+    memcpy(up, path, (size_t)(s - path)); up[s - path] = 0;
+    int cap = FC_FOLDER_MAX + 256, n = -1;
+    FsEntryShort *e = 0;
+    for (;; cap *= 2) {
+        FsEntryShort *q = (FsEntryShort *)realloc(e, (size_t)cap * sizeof(*e));
+        if (!q) { free(e); return -1; }
+        e = q;
+        n = fs->list_short(up, e, cap);
+        if (n < cap) break;
+    }
+    int r = n < 0 ? (here(fs, up, 0) == 0 ? 0 : -1) : 0;
+    for (int k = 0; k < n && !r; k++) if (!e[k].cut && same_name(e[k].name, s + 1)) r = -1;
+    free(e);
+    return r;
+}
+
 static bool remove_dir(CoreFs *fs, const char *path)                       // with what a PC left in it; a folder that holds anything else stays, and that is no failure
 {
     FsEntryShort e[8];
@@ -710,26 +738,29 @@ static bool apply(CoreFs *fs, const char *root, const uint8_t *o, uint8_t *buf)
 {
     char a[FS_PATH_MAX + 64], b[FS_PATH_MAX + 64];
     uint32_t la = rd16(o + 1), lb = rd16(o + 3), rl = (uint32_t)strlen(root);
-    uint64_t sz;
-    bool dir;
+    bool dir = false;
     if (rl + la >= sizeof(a) || rl + lb >= sizeof(b)) return false;
     memcpy(a, root, rl); memcpy(a + rl, o + 5, la); a[rl + la] = 0;
     memcpy(b, root, rl); memcpy(b + rl, o + 5 + la, lb); b[rl + lb] = 0;
-    bool there = fs->stat(a, &sz, &dir);
+    const int ha = o[0] == J_MKDIR ? 0 : here(fs, a, &dir), hb = o[0] == J_MKDIR || o[0] == J_DEL ? 0 : here(fs, b, 0);
+    if (ha < 0 || hb < 0) return false;                                    // tried again later
+    const bool there = ha > 0;
     switch (o[0]) {
     case J_MKDIR: return fs->mkdir(a);
-    case J_AWAY: return !there || fs->stat(b, &sz, &dir) || fs->rename(a, b);
+    case J_AWAY: return !there || hb || fs->rename(a, b);
     case J_PLACE: {
         if (!there) return true;
-        for (uint32_t k = 1; k < 100 && fs->stat(b, &sz, &dir); k++) {      // somebody put a file there since the check: it stays
+        int taken = hb;
+        for (uint32_t k = 1; k < 100 && taken > 0; k++) {      // somebody put a file there since the check: it stays
             char *s = strrchr(b, '/') + 1;
             if (k > 1) { memcpy(b, root, rl); memcpy(b + rl, o + 5 + la, lb); b[rl + lb] = 0; s = strrchr(b, '/') + 1; }
             if (!beside(s, (int)(sizeof(b) - (size_t)(s - b)), k)) return false;
+            taken = here(fs, b, 0);
         }
-        return fs->rename(a, b);
+        return !taken && fs->rename(a, b);
     }
     case J_PATCH: {
-        if (!there || !fs->stat(b, &sz, &dir)) return true;
+        if (!there || !hb) return true;
         CoreFile *in = fs->open(a, false), *out = fs->open(b, true);
         bool ok = in && out && out->writable();
         for (uint64_t at = 0; ok && at < in->size(); ) {
@@ -769,10 +800,8 @@ bool journal_replay(CoreFs *fs, const char *root, const char *work, uint32_t *co
     *count = 0;
     snprintf(j, sizeof(j), "%s/journal", work);
     static const char *const cannot = "An earlier save on this medium is not complete and cannot be finished: is it write protected or full?";
-    uint64_t jsz;
-    bool jdir;
     CoreFile *f = fs->open(j, false);
-    if (!f && !fs->stat(j, &jsz, &jdir)) return true;
+    if (!f && !here(fs, j, 0)) return true;
     if (!f) { snprintf(msg, mn, "%s", cannot); return false; }             // it is there: what it names must not be cleaned away
     bool ok = f->size() >= SEC && f->read(0, h, SEC) && !memcmp(h, J_MAGIC, 8) && rd32(h + 20) == crc(0, h, 20);
     uint32_t n = ok ? rd32(h + 8) : 0, len = ok ? rd32(h + 12) : 0, done = ok ? rd32(h + 24) : 0;
@@ -903,10 +932,8 @@ bool fold_step(Impl &p, bool now)
     if (!p.f) {
         if (p.jbad) {
             char j[140];
-            uint64_t sz;
-            bool d;
             snprintf(j, sizeof(j), "%s/journal", p.work);
-            if (p.fs->stat(j, &sz, &d) && !p.fs->remove(j)) return drop(p, true, "the medium does not take changes");
+            if (here(p.fs, j, 0) && !p.fs->remove(j)) return drop(p, true, "the medium does not take changes");
             p.jbad = false;
         }
         if (!begin(p)) return drop(p, true, "not enough memory");
@@ -927,7 +954,7 @@ bool fold_step(Impl &p, bool now)
             p.retry_at = at ? at : 1;
             return false;
         }
-        if (!f->nsel || p.batches > 2000) {                                         // the folder is what the card says, as far as it can be read
+        if (!f->nsel || p.batches > (FC_ENTRIES_MAX + FC_CREATED_MAX) / FC_BATCH_NET + 100) {                                         // the folder is what the card says, as far as it can be read
             if (f->unclear && p.told != p.writes) {
                 p.told = p.writes;
                 notice("Card: %s: the machine left its card damaged, %u objects were not taken over; the files stay as they were", p.dir, f->bad + f->left);
@@ -937,6 +964,7 @@ bool fold_step(Impl &p, bool now)
             fold_free(p);
             p.wrote = false;
             p.batches = 0;
+            p.told_wait = false;
             return false;
         }
         while (p.hcap < p.nh + f->nsel) {                                           // finish() must not need memory
@@ -967,7 +995,7 @@ bool fold_step(Impl &p, bool now)
         if (f->done < f->nops) {
             if (apply_next(p)) return true;
             if (p.st.failed++ < 40) printf("[card] step %u of %u of a save failed, it is tried again\n", (unsigned)f->done + 1, (unsigned)f->nops);
-            p.retry_at = p.io->now_ms() + 5000;
+            p.retry_at = p.io->now_ms() + FC_RETRY_MS;
             return false;
         }
         finish(p);

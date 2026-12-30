@@ -22,6 +22,7 @@ fcc fc_vanished   fatcard_fold.cc 's/bool let_go = !c ||/bool let_go = true ||/'
 fcc fc_unclear    fatcard_fold.cc 's/    if (f->unclear) {/    if (false) {/' 8
 fcc fc_no_pin     fatcard_fold.cc 's/if (p.overlaid(lba + s)) continue;/continue;/' 11
 fcc fc_lost       fatcard_fold.cc 's/if (p.is_lost(.*)) ok = false;//' 7
+fcc fc_late       fatcard_fold.cc 's/    if (local_root(path)) return 0;/    return 0;/' 3
 fcc fc_in_place   fatcard_fold.cc 's/if (p.jbad) {/if (false) {/;s/f->st < S_APPLY \&\& p.writes/false \&\& p.writes/' 9
 # T239.5 D15: the ZX Spectrum Next's units built as its app (zxnextapp: its library cores/zxnext/app/lib and its own table, the group zxnext) that are not above (zxnext) - the units its TOML B
 # (cores/zxnext/app/sdk.toml) names for the steps 2 and 8 to 10 of its lane. The sources are the app's own: zxnext.cc and the base's (no other core). The Next has no ROM: no romreq unit.

@@ -6,6 +6,8 @@
 //   fold-back  after idle_sync_ms without a write, at eject and before a reset the card is walked from its root and the folder is brought to it (fatcard_fold.cc): new content is written to
 //              files of the work folder first, then a journal of renames and patches is committed and carried out. A power cut before the commit changes nothing, one after it is made good at the next mount.
 // The work folder is <root of the medium>/trx64/card<unit>.
+//   a share    a folder on a network drive (SMB, NFS: a drive of the file manager with any name but SD and USB<n>) works the same, but the scratch file lies on the SD card or a USB stick, a journal
+//              holds fewer changes (a read waits for it, zxn_sd.v holds the machine for 2.7 s) and "a file is not there" is believed only from a listing. An FTP folder has no free space to tell: refused.
 #ifndef FATCARD_H
 #define FATCARD_H
 
@@ -19,10 +21,15 @@
 #define FC_META_SECTORS 512               // written FAT and directory sectors kept in the heap; more go to the scratch file
 #define FC_RUNS_MAX 16384                 // runs of sectors in the scratch file
 #define FC_HANDLES 6
+#define FC_HANDLES_NET 2                  // of a share: each open file holds up to 256 KB of read-ahead there (netshare.cc)
 #define FC_RA_BYTES 4096
 #define FC_CHUNK 16384
 #define FC_SLICE_MS 20                    // the longest the fold-back holds the poll, one host operation aside
 #define FC_BATCH 64                       // changes of one journal: a read that has to wait for it waits for this many at most
+#define FC_BATCH_NET 4                    // the same on a share, where one step of a journal is about 25 round trips
+#define FC_READ_MS 2200                   // a read that fails is tried again for this long (a share connects again after 2 s), then the medium counts as gone
+#define FC_RETRY_MS 5000                  // the pause after a save that failed
+#define FC_RETRY_SLOW_MS 30000            // the same when the medium took over a second to fail: each try stops the menu that long
 #define FC_RESERVE_BYTES (16u << 20)      // space of the medium that is never promised
 #define FC_MAX_MB 131072                  // 128 GB
 #define FC_UNCLEAR_MS 10000               // a card in the middle of a change is left alone this long
@@ -43,5 +50,8 @@ const char *fatcard_notice(void);
 // and ejects the card when it is refused. A write that comes all the same is refused and told, never taken in silence.
 bool fatcard_wants_reset(void);
 void fatcard_machine_started(void);
+// True once the medium of the mounted card did not answer a read: the core takes the card out of the machine, so that it sees an error and not blocks of zeros. What it wrote before stays pending and
+// is saved when the medium answers again; a new mount ends it.
+bool fatcard_gone(void);
 
 #endif

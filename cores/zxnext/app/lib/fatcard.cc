@@ -149,7 +149,37 @@ bool Impl::path(uint32_t i, char *out, int n) const
     return l < n;
 }
 
-struct Left { uint32_t junk, big, name, deep, many; char first[40]; };
+bool root_is(const char *path, const char *name)
+{
+    size_t l = strlen(name);
+    return path[0] == '/' && !strncasecmp(path + 1, name, l) && (!path[1 + l] || path[1 + l] == '/');
+}
+
+bool local_root(const char *path)
+{
+    if (root_is(path, "SD")) return true;
+    if (path[0] != '/' || strncasecmp(path + 1, "USB", 3)) return false;
+    const char *s = path + 4;
+    while (*s >= '0' && *s <= '9') s++;
+    return !*s || *s == '/';
+}
+
+// A server's file system takes names that FAT has no form for.
+static bool fat_name(const char *s)
+{
+    size_t l = strlen(s);
+    for (const char *c = s; *c; c++) if ((uint8_t)*c < 32 || strchr("\\:*?\"<>|", *c)) return false;
+    return l && s[l - 1] != '.' && s[l - 1] != ' ';
+}
+
+static uint32_t fold_hash(const char *s)
+{
+    uint32_t v = SIG0;
+    for (; *s; s++) v = (v ^ (uint8_t)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s)) * 16777619u;
+    return v;
+}
+
+struct Left { uint32_t junk, big, name, bad, twin, deep, many; char first[40]; };
 static void leave(uint32_t &n, Left &l, const char *name)
 {
     n++;
@@ -191,7 +221,10 @@ bool Impl::scan(char *msg, int mn)
         for (int i = 0; i < n; i++) cut = cut || e[i].cut;
         FsEntry *full = cut ? (FsEntry *)malloc((uint32_t)n * sizeof(FsEntry)) : 0;      // only a folder with a name over 55 characters is listed with whole names
         int nf = full ? fs->list(p, full, n) : 0;
-        uint32_t slot = d ? 2 : 1, first = nb;
+        uint32_t slot = d ? 2 : 1, first = nb, sn = 16;
+        while (sn < (uint32_t)n * 2) sn *= 2;
+        uint32_t *seen = remote ? (uint32_t *)calloc(sn, 4) : 0;             // a server can hold two names that differ only in case: the card shows the first
+        if (remote && !seen) { snprintf(msg, mn, "Not enough memory for this folder."); ok = false; }
         for (int i = 0; i < n && ok; i++) {
             const char *nm = e[i].cut && nf == n ? full[i].name : e[i].name;
             uint16_t u[256];
@@ -199,6 +232,10 @@ bool Impl::scan(char *msg, int mn)
             if (is_junk(nm) || (d == 0 && base_is_root && e[i].dir && !strcasecmp(nm, "trx64"))) { left.junk++; continue; }
             if (ul <= 0 || (e[i].cut && nf != n) || strlen(nm) >= 127) { leave(left.name, left, nm); continue; }      // the board's file manager cuts a name at 128 bytes
             if (!e[i].dir && (!fs_size_known(e[i].size) || e[i].size > 0xFFFFFFFFull)) { leave(left.big, left, nm); continue; }
+            if (!fat_name(nm)) { leave(left.bad, left, nm); continue; }
+            uint32_t sat = seen ? fold_hash(nm) & (sn - 1) : 0;
+            while (seen && seen[sat] && strcasecmp(str(b[seen[sat]].name), nm)) sat = (sat + 1) & (sn - 1);
+            if (seen && seen[sat]) { leave(left.twin, left, nm); continue; }
             uint8_t sfn[11];
             uint32_t nl = sfn_make(u, ul, sfn) ? 0 : (uint32_t)(ul + 12) / 13;
             if (slot + nl + 1 > 65536) { leave(left.many, left, nm); continue; }                                        // a FAT directory ends at 2 MB
@@ -219,8 +256,10 @@ bool Impl::scan(char *msg, int mn)
             nhp->date = (uint32_t)e[i].fdate << 16 | e[i].ftime;
             nhp->fl = (uint8_t)((e[i].dir ? H_DIR : 0) | (e[i].attr & FS_ATTR_RDONLY ? H_RO : 0));
             slot += nl + 1;
+            if (seen) seen[sat] = nb - 1;
         }
         free(full);
+        free(seen);
         b[d].child = first; b[d].nchild = nb - first; b[d].size = slot;      // of a folder: its directory entries, until the layout
         // the generated 8.3 names, unique in the folder: the names that are 8.3 themselves come first
         uint32_t nc = nb - first, tn = 16;
@@ -260,8 +299,8 @@ bool Impl::scan(char *msg, int mn)
     free(e);
     int l = 0;
     report[0] = 0;
-    struct { uint32_t n; const char *t; } w[] = { { left.big, "of 4 GB and more" }, { left.name, "with a name that is too long" }, { left.deep, "in folders too deep" }, { left.many, "over the folder limit" } };
-    for (int i = 0; i < 4; i++) {
+    struct { uint32_t n; const char *t; } w[] = { { left.big, "of 4 GB and more" }, { left.name, "with a name that is too long" }, { left.bad, "with a name FAT cannot hold" }, { left.twin, "named twice but for the case" }, { left.deep, "in folders too deep" }, { left.many, "over the folder limit" } };
+    for (int i = 0; i < 6; i++) {
         st.skipped += w[i].n;
         if (w[i].n) l += snprintf(report + l, sizeof(report) - l, "%s%u %s", l ? ", " : "left out: ", (unsigned)w[i].n, w[i].t);
     }
@@ -448,7 +487,7 @@ void Impl::synth(uint32_t lba, uint8_t *buf)
 CoreFile *Impl::file_of(uint32_t i)
 {
     int lru = 0;
-    for (int k = 0; k < FC_HANDLES; k++) {
+    for (int k = 0; k < (remote ? FC_HANDLES_NET : FC_HANDLES); k++) {
         if (hnd[k].f && hnd[k].h == i) { hnd[k].use = ++use; return hnd[k].f; }
         if (!hnd[k].f || (hnd[lru].f && hnd[k].use < hnd[lru].use)) lru = k;
     }
@@ -558,7 +597,7 @@ bool Impl::put_scratch(uint32_t lba, const uint8_t *buf, uint32_t g)
     if (!scratch) {
         char p[140];
         static const uint8_t zero[SEC] = { 0 };
-        snprintf(p, sizeof(p), "%s/%s", work, sname);
+        snprintf(p, sizeof(p), "%s/%s", swork, sname);
         if (!fs->save(p, zero, SEC) || !(scratch = fs->open(p, true))) return false;
         if (!scratch->writable()) { fs->close(scratch); scratch = 0; return false; }
         slots = 1;
@@ -685,7 +724,7 @@ Impl::~Impl()
     if (scratch) fs->close(scratch);
     if (host_rw) {
         char s[140];
-        snprintf(s, sizeof(s), "%s/%s", work, sname);
+        snprintf(s, sizeof(s), "%s/%s", swork, sname);
         fs->remove(s);
     }
     for (uint32_t i = 0; i < nm; i++) free(m[i].p);
@@ -724,7 +763,28 @@ public:
             }
             return true;
         }
-        return off + len <= size() && p.view((uint32_t)(off / SEC), len / SEC, (uint8_t *)buf);
+        return off + len <= size() && fetch((uint32_t)(off / SEC), len / SEC, (uint8_t *)buf);
+    }
+    // For the machine. A file that cannot be read is told; a medium that does not answer is tried again for FC_READ_MS and then counts as gone for this mount.
+    bool fetch(uint32_t lba, uint32_t n, uint8_t *buf)
+    {
+        if (p.gone) return false;
+        const uint32_t t0 = p.io->now_ms();
+        for (bool last = false;;) {
+            if (p.view(lba, n, buf)) return true;
+            if (last) {
+                if (!p.told_bad) notice("Card: a file in %s cannot be read, the machine gets zeros for it", p.dir, 0);
+                p.told_bad = true;
+                return false;
+            }
+            uint64_t fr;
+            if (p.io->now_ms() - t0 >= FC_READ_MS) break;
+            last = p.fs->free_bytes(p.dir, &fr);                   // the medium is there: once more, then it is the file
+            if (!last) p.io->delay_ms(50);
+        }
+        p.gone = true;
+        notice(p.pending() ? "Card: %s does not answer, the card is out. What was written waits for it: do not switch off" : "Card: %s does not answer, the card is out. Mount the folder again", p.root + 1, 0);
+        return false;
     }
     bool write(uint64_t off, const void *buf, uint32_t len)
     {
@@ -734,13 +794,14 @@ public:
             g_told_early = true;
             return false;
         }
+        if (p.gone) return false;                                  // told already; what follows a block that could not be read is not to be trusted
         for (uint32_t i = 0; i < len / SEC; i++) {
             uint32_t lba = (uint32_t)(off / SEC) + i;
             p.writes++;
             p.last_write = p.io->now_ms();
             p.wrote = true;
             if (!p.put(lba, (const uint8_t *)buf + i * SEC, p.gen)) {
-                if (!p.st.lost) notice(p.host_rw ? "Card: %s is full or gone, what the machine saves now is not kept" : "Card: %s is read only, the machine's changes are not kept", p.root + 1, 0);
+                if (!p.st.lost) notice(p.host_rw ? "Card: %s is full or gone, what the machine saves now is not kept" : "Card: %s is read only, the machine's changes are not kept", (p.host_rw ? p.swork : p.root) + 1, 0);
                 p.lose(lba);
                 return false;
             }
@@ -780,17 +841,61 @@ static bool set_paths(Impl &p, CoreFs *fs, CoreIo *io, int unit, const char *fol
     memcpy(p.root, folder, rl);
     p.root[rl] = 0;
     p.base_is_root = !p.dir[rl];
+    p.remote = !local_root(p.root);
     snprintf(p.work, sizeof(p.work), "%s/trx64/card%d", p.root, unit);
+    snprintf(p.swork, sizeof(p.swork), "%s", p.work);
     return true;
 }
 
-// Half of the free space: what the machine writes is on the medium twice until the card is ejected (the scratch file and the file it went to).
+// Where the scratch file of a share's card lies: the SD card or the USB stick with the most room. False: none.
+static bool scratch_medium(CoreFs *fs, char *root, int n, uint64_t *room)
+{
+    FsEntryShort e[16];
+    int k = fs->list_short("/", e, 16);
+    *room = 0;
+    for (int i = 0; i < k; i++) {
+        char t[64];
+        uint64_t fr;
+        if (snprintf(t, sizeof(t), "/%s", e[i].name) >= (int)sizeof(t) || !local_root(t) || !fs->writable(t) || !fs->free_bytes(t, &fr) || fr <= *room) continue;
+        *room = fr;
+        snprintf(root, n, "%s", t);
+    }
+    return *room != 0;
+}
+
+// What the machine can write. On the SD card or a stick half of the free space: it is there twice until the card is ejected (the scratch file and the file it went to). On a share the smaller of the two
+// places that hold it once each.
 static bool backing(CoreFs *fs, const char *folder, uint64_t *out)
 {
-    uint64_t fr;
+    uint64_t fr, room;
+    char t[64];
     if (!fs->free_bytes(folder, &fr)) return false;
-    *out = fr > FC_RESERVE_BYTES ? (fr - FC_RESERVE_BYTES) / 2 : 0;
+    if (local_root(folder)) fr /= 2;
+    else if (scratch_medium(fs, t, sizeof(t), &room) && room < fr) fr = room;
+    *out = fr > FC_RESERVE_BYTES ? fr - FC_RESERVE_BYTES : 0;
     return true;
+}
+
+// The work folder and the scratch file can be made: the card takes writes.
+static bool make_work(Impl &p, const char *keep_in, const char *keep)
+{
+    char t[140], sroot[64];
+    uint64_t room;
+    if (!p.fs->writable(p.dir)) return false;                      // a write protected medium; a network drive that is set to read only
+    snprintf(t, sizeof(t), "%s/trx64", p.root);
+    if (!p.fs->mkdir(t) || !p.fs->mkdir(p.work)) return false;
+    p.wbase = work_clean(p.fs, p.work, keep_in && !strcmp(keep_in, p.work) ? keep : 0);
+    if (p.remote) {
+        snprintf(t, sizeof(t), "%s/probe", p.work);
+        if (!p.fs->save(t, "TRX64", 5) || !p.fs->remove(t) || !scratch_medium(p.fs, sroot, sizeof(sroot), &room)) return false;
+        snprintf(t, sizeof(t), "%s/trx64", sroot);
+        snprintf(p.swork, sizeof(p.swork), "%s/trx64/card%d", sroot, p.unit);      // not cleaned: a save of that medium that was cut off may lie there
+        if (!p.fs->mkdir(t) || !p.fs->mkdir(p.swork)) return false;
+    }
+    static uint32_t serial;
+    snprintf(p.sname, sizeof(p.sname), "scratch%u", (unsigned)(++serial & 7));      // the card that is let go after this mount still has its own
+    snprintf(t, sizeof(t), "%s/%s", p.swork, p.sname);
+    return p.fs->save(t, "TRX64", 5);
 }
 
 static uint64_t t_offer(CoreFs *fs, const char *folder, uint32_t max_mb, uint64_t at_least)
@@ -834,8 +939,9 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
     }
     Impl &p = c->p;
     if (!backing(fs, folder, &back)) {
+        if (root_is(folder, "FTP") || root_is(folder, "Online")) snprintf(msg, mn, "Not from FTP: choose a folder on SD, USB or a network drive (SMB, NFS).");
+        else snprintf(msg, mn, "%s does not answer.", p.root + 1);
         unmake(c);
-        snprintf(msg, mn, "A card needs a folder on the SD card or a USB stick, not on a network drive.");
         return 0;
     }
     uint32_t ops = 0;
@@ -844,16 +950,7 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
         return 0;
     }
     if (ops) notice("Card: the last save on %s was cut off and has been completed", p.root + 1, 0);
-    char t[140];
-    snprintf(t, sizeof(t), "%s/trx64", p.root);
-    p.host_rw = fs->mkdir(t) && fs->mkdir(p.work);
-    if (p.host_rw) {
-        static uint32_t serial;
-        snprintf(p.sname, sizeof(p.sname), "scratch%u", (unsigned)(++serial & 7));      // the card that is let go after this mount still has its own
-        p.wbase = work_clean(fs, p.work, g_card && !strcmp(g_card->p.work, p.work) ? g_card->p.sname : 0);
-        snprintf(t, sizeof(t), "%s/%s", p.work, p.sname);
-        p.host_rw = fs->save(t, "TRX64", 5);
-    }
+    p.host_rw = make_work(p, g_card ? g_card->p.swork : 0, g_card ? g_card->p.sname : 0);
     if (!p.scan(msg, mn) || !p.layout(want, back, msg, mn)) { unmake(c); return 0; }
     // what a save would have to ask for later is taken now
     p.m = (Meta *)malloc(FC_META_SECTORS * sizeof(Meta));
@@ -874,6 +971,7 @@ static CoreFile *t_mount(CoreFs *fs, CoreIo *io, int unit, const char *folder, u
     g_card = c;
     g_want_reset = true;
     g_told_early = false;
+    if (!p.host_rw) notice("Card: %s cannot be written: what the machine saves is lost at eject", p.root + 1, 0);
     return c;
 }
 
@@ -882,13 +980,18 @@ static bool t_dirty(CoreFile *d) { return static_cast<FatCard *>(d)->p.pending()
 static bool t_idle(CoreFile *d)
 {
     Impl &p = static_cast<FatCard *>(d)->p;
-    uint32_t t0 = p.io->now_ms(), dt;
+    uint32_t t0 = p.io->now_ms(), dt, bad = p.st.failed;
     bool more;
     do {
         more = fold_step(p, false);
         dt = p.io->now_ms() - t0;
     } while (more && dt < FC_SLICE_MS);
     if (dt > p.st.slice_max_ms) p.st.slice_max_ms = dt;
+    if (p.st.failed != bad) {
+        if (dt >= 1000) p.retry_at = (p.io->now_ms() + FC_RETRY_SLOW_MS) | 1;
+        if (p.remote && !p.told_wait) notice("Card: %s does not take what was saved. It is tried again: do not switch off", p.root + 1, 0);
+        p.told_wait = true;
+    }
     return p.pending();
 }
 
@@ -924,6 +1027,7 @@ const char *fatcard_notice(void)
 }
 bool fatcard_wants_reset(void) { return fc::g_want_reset; }
 void fatcard_machine_started(void) { fc::g_want_reset = false; }
+bool fatcard_gone(void) { return fc::g_card && fc::g_card->p.gone; }
 
 struct CoreCtx;
 class LibLoader;
