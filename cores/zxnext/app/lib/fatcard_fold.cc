@@ -815,7 +815,8 @@ static int listed(CoreFs *fs, const char *path)
     bool d;
     char t[FS_PATH_MAX + 64], up[FS_PATH_MAX + 64];                        // the object looked for, first `path` itself, and the folder it is in
     if (snprintf(t, sizeof(t), "%s", path) >= (int)sizeof(t)) return -1;
-    snprintf(up, sizeof(up), "%.*s", (int)(strcspn(path + 1, "/") + 1), path);
+    memcpy(up, t, sizeof(up));
+    up[strcspn(t + 1, "/") + 1] = 0;                                       // the medium. The board's printf has no %.*s
     if (!fs->free_bytes(up, &sz)) return -1;                               // the medium does not answer: not one wait for each folder on the way up
     for (bool self = true;; self = false) {
         const char *s = strrchr(t, '/');
@@ -1293,7 +1294,10 @@ static bool follow(const Impl &p, char *path, int n)
         if (o[0] == J_DEL) return false;
         if (o[0] != J_MOVE && o[0] != J_AWAY && o[0] != J_PLACE) continue;
         char t[FS_PATH_MAX];
-        snprintf(t, sizeof(t), "%s%.*s%s", p.root, (int)lb, (const char *)o + OPH + la, in + la);
+        if (rl + lb + strlen(in + la) >= sizeof(t)) return false;          // built by hand: the board's printf has no %.*s
+        memcpy(t, p.root, rl);
+        memcpy(t + rl, o + OPH + la, lb);
+        strcpy(t + rl + lb, in + la);
         snprintf(path, n, "%s", t);
     }
     return true;
