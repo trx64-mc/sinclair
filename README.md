@@ -5,12 +5,16 @@ The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCor
 | Core | Folder | Version |
 |---|---|---|
 | ZX Spectrum 48K / 128K | `cores/zx/` | 0.5.0 |
-| ZX Spectrum Next | `cores/zxnext/` | 0.5.0 |
+| ZX Spectrum Next | `cores/zxnext/` | 0.6.0 |
 
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
 - ZX Spectrum: 48K and 128K, tapes and snapshots.
 - ZX Spectrum Next: runs from the user's SD image, or from a folder (below).
+
+## New in 0.6.0 (ZX Spectrum Next)
+
+- **A folder as the SD card**: F1, `SD`, `Mount folder as SD card and reset` shows a folder on the SD card, a USB stick or a network drive (SMB, NFS) to the Next as its SD card, without an `.img` file. What the Next saves goes back into the folder (below).
 
 ## New in 0.5.0
 
@@ -26,15 +30,20 @@ folder as its FAT32 card; no `.img` file is needed. For NextZXOS, copy the conte
 
 - **What the Next saves** first goes into a scratch file in the folder `trx64` of the same medium, not into your files. One second after its last write, and at eject,
   `Reset`, `Restart Core` and a change of the core, the changes go into the folder. Wait for that second before you switch the board off: what the Next wrote after the
-  last save is lost, the folder stays whole. A save that a power cut interrupts is completed when the folder is mounted again.
+  last save is lost, the folder stays whole. A save that a power cut interrupts is completed when a folder on that medium is mounted again.
+- **A save that cannot be finished** (write protected, damaged, no rights on the server): the menu says so and the save is tried again. If a later mount is refused for it, the message names
+  the folder `trx64/card0` of the medium: the new content of the files lies there, as `n` and a number (`o` and a number: a file as it was before). Copy what you need out of it, delete the folder `trx64/card0`, and mount again.
 - **What the Next deletes** is deleted in the folder. If the Next leaves its card damaged, nothing is deleted and only its good files are taken over.
 - **Files changed from outside** while the folder is mounted keep their name; the version of the Next goes beside them as `name~card1.ext`. The Next sees outside
   changes after the next mount.
-- **Limits**: 64 MB to 128 GB, 8,192 files and folders, 4,096 in one folder, 4,096 new ones per mount. Files of 4 GB and more and names of 127 bytes and more are left out. The free space the
+- **Limits**: 64 MB to 128 GB, 8,192 files and folders, 4,096 in one folder, 4,096 new ones per mount. Files of 4 GB and more, names of 127 bytes and more and names FAT cannot hold (with `: * ? " < > |`, or a dot or a space at the end)
+  are left out. Files whose name starts with a dot and hidden files are not shown; a folder that holds one stays when the Next deletes it. The free space the
   Next shows is half of the medium's, because a changed file is there twice while it is saved. A saved file gets the date of the save.
-- **Network drives** (SMB, NFS; F8 tab 5) work the same. A drive that is set to read only can be read, what the Next saves is then lost at eject, and the menu says so. While mounted, what
+- **Network drives** (SMB, NFS; F8 tab 5) work the same. A drive that is set to read only, or a folder in which the server allows
+  no changes, can be read; what the Next saves is then lost at eject, and the menu says so. Writing is switched on in the host's menu, F8, `Network drives`; the rights are set on the server. While mounted, what
   the Next writes lies on the SD card or a USB stick first (`trx64/card0`). If the server does not answer, the card goes out and the menu says so; what was written is saved when the
-  server is back, so do not switch off. FTP folders are refused: there a file can only be fetched whole.
+  server is back, so do not switch off; the menu says when it is saved. A NAS whose disks sleep can take longer to answer than the Next waits: wake it first (open the folder
+  in the file list), or mount the folder again. FTP folders are refused: there a file can only be fetched whole.
 
 ## ROMs
 
