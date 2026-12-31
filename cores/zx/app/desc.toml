@@ -184,3 +184,68 @@ pc_keys = true
 
 [mount]
 names = ["Tape"]
+
+# ---- what a client of the core shows (T389 D10, D3): status panels and the words for the core's own operations. Record 12 of the .cor; the menu shows neither.
+[[panel]]
+title = "SPECTRUM"
+rows = [
+  { label = "Model", setting = "Model" },
+  { label = "System Mode", setting = "System Mode" },
+  { label = "Tape", state = "zx.tape.image" },
+  { label = "Tape sound", setting = "Tape sound" },
+]
+
+[[panel]]
+title = "JOYSTICKS"
+rows = [
+  { label = "Port 1", setting = "Joystick port 1" },
+  { label = "Port 2", setting = "Joystick port 2" },
+]
+
+[[command]]
+op = "zx.tape_play"
+title = "Play the tape"
+help = "Starts the inserted tape."
+word = "/tapeplay"
+
+[[command]]
+op = "zx.tape_stop"
+title = "Stop the tape"
+help = "Stops the tape where it is."
+word = "/tapestop"
+
+[[command]]
+op = "zx.tape_rewind"
+title = "Rewind the tape"
+help = "Goes back to the start of the tape."
+word = "/rewind"
+
+[[command]]
+op = "zx.tape_prev"
+title = "Previous tape block"
+help = "Goes one block back on the tape."
+word = "/tapeprev"
+
+[[command]]
+op = "zx.tape_next"
+title = "Next tape block"
+help = "Goes one block forward on the tape."
+word = "/tapenext"
+
+[[command]]
+op = "zx.tape_eject"
+title = "Eject the tape"
+help = "Takes the tape out."
+word = "/tapeeject"
+
+[[command]]
+op = "zx.tape_insert"
+title = "Insert a tape"
+help = "Puts a .tap or .tzx file into the tape deck."
+word = "/tape"
+
+[[command]]
+op = "zx.snap"
+title = "Load a snapshot"
+help = "Loads a snapshot file and runs it."
+word = "/snapshot"

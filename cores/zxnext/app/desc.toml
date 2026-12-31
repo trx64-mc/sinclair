@@ -147,3 +147,31 @@ reg_btn = "zxn_mouse.mouse_btn"
 clamp = 4000
 step = 127
 interval_ms = 2
+
+# ---- what a client of the core shows (T389 D10, D3): status panels and the words for the core's own operations. Record 12 of the .cor; the menu shows neither.
+[[panel]]
+title = "NEXT"
+rows = [
+  { label = "SD card", state = "zxnext.sd.image" },
+  { label = "Board issue", setting = "Board issue" },
+  { label = "Frame lock to 50 Hz", setting = "Frame lock to 50 Hz" },
+  { label = "Joystick ports", setting = "Joystick ports" },
+]
+
+[[command]]
+op = "zxnext.nmi_m1"
+title = "Multiface NMI (M1)"
+help = "Presses the M1 button of the Next."
+word = "/nmi"
+
+[[command]]
+op = "zxnext.fkey"
+title = "Next function key"
+help = "Presses one of the Next's function keys (50/60 Hz, CPU speed)."
+word = "/fkey"
+
+[[command]]
+op = "zxnext.mount_reset"
+title = "Mount SD image and reset"
+help = "Mounts an SD card image and resets the machine."
+word = "/sdreset"
