@@ -268,6 +268,7 @@ module layer2_zxnext #(
     // (zxn_clk): the machine stands at the next master cycle and resumes exactly there.
     // c64_halted answers when the machine is paused and the picture writer has nothing on its way to the DDR2 (zxn_core `halted`).
     wire n_running, n_halted;
+    wire n_sd_act;                                   // the Next's SD card is at work (zxn_sd busy)
     wire       av_dot, av_hs_n, av_vs_n;
     assign ram_rdata = 8'd0;                         // the JTAG peek of a window byte: the Next has no window (its RAM is the DDR2 behind caches)
     zxn_core #(.ID_TRX2(0)) zxn (
@@ -288,7 +289,7 @@ module layer2_zxnext #(
         .e_wdf_wren(e_wdf_wren),
         .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_rdy), .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask),
         .c_wdf_wren(c_wdf_wren), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid),
-        .av_dot(av_dot), .av_hs_n(av_hs_n), .av_vs_n(av_vs_n));
+        .av_dot(av_dot), .av_hs_n(av_hs_n), .av_vs_n(av_vs_n), .sd_act(n_sd_act));
     // T259 D30 (D8): the machine's rate, the standard of the A/V scan-out: a field of fewer than 288 lines (between two falling edges of vs, counted
     // by the falling edges of hs, both sampled at the dot strobe) is 60 Hz. Held in cpu_clk, crossed into sys_clk (it only changes with the
     // machine's 50 / 60 Hz setting). The words of the A/V port come from hdmi_out.v's scan-out of the frame buffer, not from this raster.
@@ -325,7 +326,7 @@ module layer2_zxnext #(
     assign drv_clk_o = 1'b1;
     assign drv_data_o = 1'b1;
     assign drive_dbg = 256'd0;
-    assign drive_leds_n = 3'b111;
+    assign drive_leds_n = {1'b1, ~n_sd_act, 1'b1};   // low = on: the SD card is the Next's hard disk, LED [1]
     assign c64_atn_o = 1'b1;
     assign c64_clk_o = 1'b1;
     assign c64_data_o = 1'b1;

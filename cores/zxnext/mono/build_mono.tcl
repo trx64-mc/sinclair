@@ -33,9 +33,9 @@ set ::env(TRX_MONO) 1
 
 # the host's VHDL list (Gideon's blocks, the RISC-V with its caches)
 source $hd/gideon_vhdl.tcl
-# T149 (D5): the SD interface with IOB flops and 25 MHz, in this flat build only (host/ stays as it is): cores/amiga1200/sd/sd_mono.tcl
+# T149 (D5): the SD interface with IOB flops and 25 MHz, the core's own host/sd_port.vhd wraps it; cores/amiga1200/sd/sd_mono.tcl
 source ../cores/amiga1200/sd/sd_mono.tcl
-trx_sd_swap $bdir
+trx_sd_add
 
 # Defines: the host's switches from TRX_FEATURES (as the reference core derives them) and the variant's
 set trx_on {jtag}
@@ -75,7 +75,7 @@ read_verilog -sv [list {*}[glob $hd/hdmi_enc/*.sv] $hd/hdmi_enc/hdmi.v $core/hdm
 read_verilog [list $hd/top.v $hd/vic_scaler.v $hd/pal_ram.v $hd/hdmi_out.v $hd/hdmi_timing.v $hd/mode_req.v $hd/cdce_mode.v $hd/tmds_rep.v $hd/mode_ctl.v $hd/c64u_keyboard.v $hd/bling_keyboard.v $hd/jtag_dbg.v $hd/ddr2_port.v $hd/ddr2_ctrl.v $hd/ddr2_lean.v $hd/cal_seq.v $hd/i2s_out.v $hd/trx_gain.v $hd/trx_tone.v $hd/portlock_clk.v $hd/esp_ctl.v $hd/ui_buttons.v \
   $hd/con_ring.v $hd/pktport_host.v $hd/app_i2c.v $hd/overlay.v $hd/usb_phy.v $common/iec_bus.v \
   $hd/cart_fill.v $common/trx_io.v $common/trx_sys.v $common/dma_win.v $hd/pix_layer.v $hd/av_rgb.v $hd/c64_text.v $common/trx_engine.v \
-  $common/drv_dbg.v $hd/app_input.v $hd/rv_dbg.v $hd/bling_io.v $hd/case_leds.v $hd/reu_ddr_map.v $hd/dfx_decouple.v]
+  $common/drv_dbg.v $hd/app_input.v $hd/rv_dbg.v $hd/bling_io.v $hd/case_leds.v $hd/spdif_out.v $hd/reu_ddr_map.v $hd/dfx_decouple.v]
 read_vhdl -library work $gvhdl
 
 # layer 2: the machine as tools/zxnext_gen.py makes it (gen/zxnext.v), our glue (trx/), the Spectrum core's key table; layer2_zxnext.v becomes the module "layer2" that top.v instantiates (top.v passes no parameters; REU_BASE keeps its default)

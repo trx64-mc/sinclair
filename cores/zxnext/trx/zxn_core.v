@@ -95,7 +95,8 @@ module zxn_core #(
     // at it, the machine's line and vertical sync (o_RGB_HS_n, o_RGB_VS_n), low in the pulse
     output wire        av_dot,
     output wire        av_hs_n,
-    output wire        av_vs_n
+    output wire        av_vs_n,
+    output wire        sd_act           // the SD card is at work (the drive LED)
 );
     // ---------------------------------------------------------------- the app's requests (sys_clk) into the machine clock
     wire [7:0]  ctrl;
@@ -271,6 +272,7 @@ module zxn_core #(
     assign av_dot = px_q;                                    // T259 D30: the same dots for the A/V port
     assign av_hs_n = rgb_hs_n;
     assign av_vs_n = rgb_vs_n;
+    assign sd_act  = sd_busy;
     wire [15:0] rgb565 = {rgb[8:6], rgb[8:7], rgb[5:3], rgb[5:3], rgb[2:0], rgb[2:1]};
     reg  [9:0]  x0;
     reg  [8:0]  y0;
