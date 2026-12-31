@@ -25,7 +25,7 @@ RARGS="$BUN/app" zxapp run zx_descgen test_descgen.cc compiled_table.cc libfiles
 zxapp run zx_hotkeys test_hotkeys.cc $ZXD
 # T239.5 D13: every key of its menu against its golden (zx_keywalk: golden/keywalk_zx.txt, ids_zx.txt) and its declaration over the API (zx_uicover), TEST_APP_ZX
 zxapp run zx_keywalk test_keywalk.cc libfiles.cc instfiles.cc instcore.cc $ZXD
-zxapp run zx_uicover test_uicover.cc uiapp.cc libfiles.cc $SVC $ZXD
+zxapp run zx_uicover test_uicover.cc uiapp.cc appdlg.cc libfiles.cc $SVC $ZXD
 zxapp run zx_mounts test_media_mounts_engines.cc $ZXD start.cc handover.cc
 # the ZX Spectrum's rows of the host's ROM table: gen_romreq built as the Spectrum's app, its rows in the host's table
 t_romreq_zx() {

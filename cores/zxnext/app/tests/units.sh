@@ -35,7 +35,7 @@ ZXNM="menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc 
 RARGS="$T/bundles/desc_own.bin" zxnextapp run zxnext_desc test_desc.cc $ZXND
 zxnextapp run zxnext_hotkeys test_hotkeys.cc $ZXND
 zxnextapp run zxnext_keywalk test_keywalk.cc $ZXNM instfiles.cc instcore.cc $ZXND
-zxnextapp run zxnext_uicover test_uicover.cc uiapp.cc $ZXNM $SVC $ZXND
+zxnextapp run zxnext_uicover test_uicover.cc uiapp.cc appdlg.cc $ZXNM $SVC $ZXND
 zxnextapp run zxnext_joyswap test_joyswap.cc $ZXND
 zxnextapp run zxnext_menuctl test_zxnext_menuctl.cc menuctl.cc picklist.cc filemgr.cc menukeytab.cc menuflows.cc menuvlist.cc lineedit.cc menutree.cc libfiles.cc $ZXND
 zxnextapp run zxnext_memops test_memops.cc $SVC $ZXND
