@@ -4,13 +4,26 @@ The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCor
 
 | Core | Folder | Version |
 |---|---|---|
-| ZX Spectrum 48K / 128K | `cores/zx/` | 0.5.0 |
-| ZX Spectrum Next | `cores/zxnext/` | 0.6.0 |
+| ZX Spectrum 48K / 128K | `cores/zx/` | 0.7.0 |
+| ZX Spectrum Next | `cores/zxnext/` | 0.7.0 |
 
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
 - ZX Spectrum: 48K and 128K, tapes and snapshots.
 - ZX Spectrum Next: runs from the user's SD image, or from a folder (below).
+
+## New in 0.7.0
+
+For both cores, unless a line names one.
+
+- **LEDs of the case**: they show what you choose in the host's F8. ZX Spectrum Next: its SD card is the hard disk lamp.
+- **Sound on the optical output**: the core's sound also goes out of the optical S/PDIF output in the 3.5 mm jack.
+- **Capture devices**: a steadier picture, because the vertical sync now starts together with a horizontal one.
+- **Picture changes**: the host's settings `Sync pause` and `Confirm time` (F8) now also count in the core.
+- **Bug report**: `Bug report` in the core's F8 writes one to the card or stick.
+- **File Browser**: several files and whole folders can be copied, moved or deleted in one go.
+- **ROM check (ZX Spectrum)**: the menu warns when a ROM file is not the expected one.
+- Built with SDK 0.11.0.
 
 ## New in 0.6.0 (ZX Spectrum Next)
 
