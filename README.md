@@ -4,13 +4,20 @@ The Sinclair ZX Spectrum 48K / 128K and the ZX Spectrum Next for TRX64U MultiCor
 
 | Core | Folder | Version |
 |---|---|---|
-| ZX Spectrum 48K / 128K | `cores/zx/` | 0.7.0 |
-| ZX Spectrum Next | `cores/zxnext/` | 0.7.0 |
+| ZX Spectrum 48K / 128K | `cores/zx/` | 0.8.0 |
+| ZX Spectrum Next | `cores/zxnext/` | 0.8.0 |
 
 Each core is a large core: its own bitstream, its own `.cor`, its own app. State in the registry: experimental.
 
 - ZX Spectrum: 48K and 128K, tapes and snapshots.
 - ZX Spectrum Next: runs from the user's SD image, or from a folder (below).
+
+## New in 0.8.0
+
+- **Apps on F6**: the core's menu has the page `Apps` as soon as an application with a page of its own is installed, for example the terminal (`terminal.u2a`). You add one in the File Browser of the host with **A** (MultiCore 0.4.1).
+- **A USB stick comes back** after a failed transfer. Before, one failed read or write gave the stick up until a restart ([#575](https://github.com/Jondalar/TRX64U-MultiCore/issues/575)).
+- **`SD` is on the screen only while an SD card is in.**
+- Built with SDK 0.13.0. The bitstreams are those of 0.7.0.
 
 ## New in 0.7.0
 
